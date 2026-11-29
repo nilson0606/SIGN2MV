@@ -1253,6 +1253,20 @@ def spectrum_color_hex(proj: Dict[str, Any]) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def motion_head(pieces: Sequence[Tuple[int, int, Any]], amt: float, eased: bool, fps: int, text_input: int,
+                w: int = FRAME_W, h: int = FRAME_H) -> str:
+    """[SIGN2MV 2026-11-27] The chains that make [v0] when the photos move: the photo stream [0:v] moved by
+    motion.photo_chain, with the still text layer (input text_input) on top.
+    [SIGN2MV 2026-11-29] The moving photos are put back on exact frame times before the text goes on. Out of
+    photo_chain's concat the time is in microseconds and 1/30 s does not divide: every frame came out a
+    fraction of a microsecond early, so overlay took the text layer's frame before. At 30 fps the first
+    frame of every transition had the hold's text layer (vignette) twice, darker, and the first frame after
+    it had none, a white flash. (At 60 fps the times came out a little late, which overlay takes.)"""
+    return (motion.photo_chain(f"[0:v]format=yuv420p,fps={int(fps)}", pieces, amt, eased, w, h, "[mpr]") + ";"
+            f"[mpr]settb=1/{int(fps)},setpts=N[mph];"
+            f"[{int(text_input)}:v]format=yuva420p,fps={int(fps)}[mtx];[mph][mtx]overlay=format=yuv420:eof_action=pass[v0]")
+
+
 def build_video_filter(spec_ranges: Optional[List[Tuple[float, float]]], color_hex: str = "#f5d787",
                        karaoke: bool = False, head: Optional[str] = None, fps: int = 60,
                        out_h: int = 1080) -> Optional[str]:
@@ -1763,8 +1777,7 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
                                                   motion.ease(proj), plan,
                                                   TRANS_DURATION, TRANS_STEPS, frames_dir, old_sigs, new_sigs, concat_lines,
                                                   bg_cache, _overlay, _gold_end if kara_on else None, FPS)
-        m_head = (motion.photo_chain(f"[0:v]format=yuv420p,fps={FPS}", m_pieces, m_amt, motion.ease(proj), FRAME_W, FRAME_H, "[mph]") + ";"
-                  f"[{3 if kara_on else 2}:v]format=yuva420p,fps={FPS}[mtx];[mph][mtx]overlay=format=yuv420:eof_action=pass[v0]")
+        m_head = motion_head(m_pieces, m_amt, motion.ease(proj), FPS, 3 if kara_on else 2)
 
     def _hold_line(path: str, n: int):
         if n > 0:

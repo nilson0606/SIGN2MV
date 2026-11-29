@@ -27,6 +27,10 @@
   frame, holds of any length) and now and then two pictures landed on one frame and one was lost (the
   whole picture jumped). The gold text strip uses the same frames. The live subtitle check steps its
   transitions the same way. Drawing transitions at 60 fps takes about half as long again.
+- MV with camera motion at 30 fps: no more dark frame at the start of each transition and white flash
+  after it. Out of the moving-photo chain the frame times were in microseconds and a fraction early (1/30 s
+  does not divide), so the text layer (text and vignette) went on a frame late. The moving photos are put
+  back on exact frame times before the text layer goes on (`core.motion_head`).
 
 ## 2026.11.28
 

@@ -33,6 +33,49 @@ def test_transition_pictures_and_frame_bounds():
         assert all(fhe == fte for _, fhe, fte in lv) and abs(lv[-1][2] / fps - sum(durs)) <= 0.5 / fps
 
 
+@pytest.mark.parametrize("fps", [30, 60])
+def test_text_layer_goes_on_the_moving_photo_of_the_same_frame(tmp_path, fps):
+    """[2026-11-29] With motion the text layer (text and vignette) is a stream of its own, put on the moving
+    photos by overlay. Out of photo_chain's concat the frames came a fraction of a microsecond early at 30 fps,
+    so overlay took the text layer's frame before: the first frame of each transition had the vignette twice
+    (darker) and the first frame after it none (a white flash). Here through core.motion_head, as rendered."""
+    import random
+    w, h = 64, 36
+    Image.new("RGB", (w, h), (200, 200, 200)).save(tmp_path / "hold.png")
+    Image.new("RGB", (w, h), (60, 60, 60)).save(tmp_path / "tr.png")
+    Image.new("RGBA", (w, h), (0, 0, 255, 255)).save(tmp_path / "text.png")
+    Image.new("RGBA", (w, h), (0, 0, 0, 0)).save(tmp_path / "empty.png")
+    random.seed(1)
+    rate = core.rate_line(fps)
+    b = core.frame_bounds([random.uniform(1.2, 4.0) for _ in range(30)], 0.4, fps)
+    pl, tl, pieces = [], [], []
+    for fhs, fhe, fte in b:
+        pl.append(f"file 'hold.png'\n{rate}duration {(fhe - fhs) / fps:.6f}\n")
+        tl.append(f"file 'text.png'\n{rate}duration {(fhe - fhs) / fps:.6f}\n")
+        pieces.append((fhs, fhe, ("zoomin", 0, fhs, max(1, fte - fhs - 1))))
+        if fte > fhe:
+            pl += [f"file 'tr.png'\n{rate}duration {1 / fps:.6f}\n"] * (fte - fhe)
+            tl.append(f"file 'empty.png'\n{rate}duration {(fte - fhe) / fps:.6f}\n")
+            pieces.append((fhe, fte, None))
+    pl.append(f"file 'hold.png'\n{rate}")
+    tl.append(f"file 'text.png'\n{rate}")
+    (tmp_path / "p.txt").write_text("".join(pl), encoding="utf-8")
+    (tmp_path / "t.txt").write_text("".join(tl), encoding="utf-8")
+    flt = core.motion_head(pieces, 0.2, True, fps, 1, w, h) + ";[v0]format=rgb24[o]"
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i", "p.txt", "-f", "concat", "-safe", "0", "-i", "t.txt",
+                          "-filter_complex", flt, "-map", "[o]", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True, cwd=tmp_path).stdout
+    fr = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+    assert len(fr) >= b[-1][2]
+    wrong = []
+    for fhs, fhe, fte in b[:-1]:
+        for f in range(fhe - 2, fte + 2):
+            px = fr[f][h // 2, w // 2]
+            if (px[2] > 150 and px[0] < 100) != (f < fhe or f >= fte):
+                wrong.append((f, f - fhe, px.tolist()))
+    assert not wrong, wrong[:6]
+
+
 def _project(client, root):
     secs = 66
     sid, song_dir = _song_with_audio(client, root, secs)
@@ -77,7 +120,7 @@ def _gray(path):
         return np.asarray(im.convert("L").resize((W, H), Image.BILINEAR), np.float32)
 
 
-@pytest.mark.parametrize("fps,motion_on", [(30, False), (60, False), (60, True)])
+@pytest.mark.parametrize("fps,motion_on", [(30, False), (60, False), (30, True), (60, True)])
 def test_every_transition_picture_is_one_frame_of_its_own(client, root, monkeypatch, fps, motion_on):
     fonts = sorted(__import__("pathlib").Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc"))
     if not fonts:
@@ -133,6 +176,12 @@ def test_every_transition_picture_is_one_frame_of_its_own(client, root, monkeypa
         for k in range(1, len(g) - 1):
             errs = [np.abs(vid[g[k]][band] - imgs[j][band]).mean() for j in (k - 1, k, k + 1)]
             assert errs[1] < min(errs[0], errs[2]), (key, k, [round(e, 2) for e in errs])
+        # every transition picture as bright as drawn, the first and the last too (with motion the text layer
+        # once came a frame late there: darker first frame, white flash after the last)
+        for k in range(len(g)):
+            assert abs(vid[g[k]].mean() - imgs[k].mean()) < 2.5, (key, k, round(float(vid[g[k]].mean() - imgs[k].mean()), 1))
+        for f, nb in ((g[0] - 1, g[0] - 2), (g[-1] + 1, g[-1] + 2)):
+            assert abs(vid[f].mean() - vid[nb].mean()) < 2.5, (key, f - g[0], round(float(vid[f].mean() - vid[nb].mean()), 1))
         moves = [np.abs(vid[f + 1][band] - vid[f][band]).mean() for f in range(g[1], g[-2])]
         assert min(moves) > 0.3, (key, [round(m, 2) for m in moves])            # no frame repeats the one before
         checked += 1
