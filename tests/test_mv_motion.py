@@ -309,7 +309,7 @@ def test_render_without_motion_shows_every_transition_frame(client, root, monkey
     assert not list(frames.glob("mbg_*.png"))                                  # the path without motion
     lst = (frames / "concat.txt").read_text(encoding="utf-8")
     assert lst.count("file '") == lst.count(core.M_RATE)                       # every picture at 60 fps
-    # a transition between two photos: every one of its 16 drawn frames is in the video, in order
+    # a transition between two photos: every one of its 24 drawn frames (one per frame) is in the video, in order
     tl = p["timeline"]
     TR = 0.40
     pos, starts = 0.0, []
@@ -324,7 +324,7 @@ def test_render_without_motion_shows_every_transition_frame(client, root, monkey
     band = (slice(260, 800), slice(100, 1820))
     steps = [np.abs(x[band] - y[band]).mean() for x, y in zip(fr, fr[1:])]
     changes = [k for k, d in enumerate(steps) if d > 1.0]
-    assert len(changes) >= 16, (len(changes), [round(x, 1) for x in steps])
+    assert len(changes) >= 24, (len(changes), [round(x, 1) for x in steps])
     # and it starts on its frame (the frame after the last held one), not up to 20 ms off
     assert abs(changes[0] - 1) <= 1, changes[:3]
 

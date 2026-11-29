@@ -3057,7 +3057,11 @@
       } else { for (let k = 0; k < n; k++) out.push(style); }
       return out;
     }
-    function transitionSteps(tr) { return Math.max(8, Math.min(60, Math.round((parseFloat(tr) || 0.4) * 40))); }
+    // [SIGN2MV 2026-11-29] one picture per frame of the render (core.transition_steps): 24 for 0.4 s at 60fps, 12 at 30fps
+    function transitionSteps(tr) {
+      const fps = String(currentProject && currentProject.render_fps) === '30' ? 30 : 60;
+      return Math.max(1, Math.round((parseFloat(tr) || 0.4) * fps));
+    }
 
     // ===== [SIGN2MV 2026-11-27] 運鏡（定義要跟 app/mvstudio/motion.py 的 plan／pose 一致）=====
     const MOTION_STYLES = [['zoomin', '推近'], ['zoomout', '拉遠'], ['pan_lr', '左右平移'], ['pan_ud', '上下平移'], ['zoompan', '推近加平移'],
@@ -3688,7 +3692,7 @@
 
     // ===== [Claude 2026-10-26] 即時對字幕（使用者選 B）=====
     // 時間推算完全照 execute_mv_render_pipeline：每段時長 dur=max(0.1,end-start)；非最後一段先停 max(0.05,dur-0.4) 秒，
-    // 再用 0.4 秒（16 步、餘弦）淡入下一段；位置從 0 累加（跟成品一樣，時間軸有空隙或重疊時成品也會跟著偏）。
+    // 再用 0.4 秒（一格一步：60fps 24 步、30fps 12 步，餘弦）淡入下一段；位置從 0 累加（跟成品一樣，時間軸有空隙或重疊時成品也會跟著偏）。
     let liveMode = false, liveRaf = 0, liveLayerKeys = ['', '', ''], liveLastEditIdx = -1;
     const liveImgCache = {};
     function liveSchedule() {

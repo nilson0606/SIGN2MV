@@ -32,8 +32,8 @@ def test_bit_rate_and_transition_frames_follow_the_spec():
     assert core.encoder_args(nv, 1080, 60) == nv
     assert core.encoder_args(nv, 1080, 30)[-1] == "6M" and core.encoder_args(nv, 720, 60)[-1] == "5M"
     assert core.encoder_args(amf, 720, 30)[-3:] == ["4M", "-maxrate", "6M"]
-    assert core.transition_steps(0.4, 60) == 16 and core.transition_steps(0.4, 30) == 12
-    assert core.transition_steps(0.4) == 16
+    assert core.transition_steps(0.4, 60) == 24 and core.transition_steps(0.4, 30) == 12
+    assert core.transition_steps(0.4) == 24
 
 
 def test_video_filter_per_spec():
@@ -100,7 +100,7 @@ def test_render_in_each_size_and_rate(client, root, monkeypatch):
         lst = (frames / "concat.txt").read_text(encoding="utf-8")
         assert lst.count("file '") == lst.count(f"option framerate {fps}\n")
         trans = [x for x in lst.split("file '")[1:] if "trans_" in x]
-        assert trans and len(trans) % (16 if fps == 60 else 12) == 0
+        assert trans and len(trans) % (24 if fps == 60 else 12) == 0
         if fps == 30:
             # a transition between two photos: each of its 12 pictures is a frame of its own
             tl = p["timeline"]

@@ -20,6 +20,13 @@
   second (0.4 s = 12, one per frame), camera motion on 30 fps frames, every list read at 30, the spectrum at
   30. Video bit rate follows the choice: 8 / 6 / 5 / 4 Mbit/s for 1080p60 / 1080p30 / 720p60 / 720p30.
   Progress, finish messages and the download name say the size and rate. Manuals (zh/en) updated.
+- MV transitions move on every frame: a transition draws one picture per frame it covers (0.4 s: 24 at
+  60 fps, 12 at 30) and every picture of every list starts on a whole frame (`frame_bounds`). Before, 16
+  pictures covered the 24 frames at 60 fps, so every third frame repeated the one before (a stop-start
+  rhythm, also in the camera motion during transitions); at 30 fps the lists gave seconds (0.0333 for a
+  frame, holds of any length) and now and then two pictures landed on one frame and one was lost (the
+  whole picture jumped). The gold text strip uses the same frames. The live subtitle check steps its
+  transitions the same way. Drawing transitions at 60 fps takes about half as long again.
 
 ## 2026.11.28
 

@@ -29,7 +29,7 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -840,9 +840,29 @@ def transition_plan(proj: Dict[str, Any], n_boundaries: int) -> List[str]:
 
 
 def transition_steps(trans_duration: float, fps: int = 60) -> int:
-    """轉場格數跟著秒數走（每秒 40 格；0.4 秒＝16 格，跟原本一樣）
-    [SIGN2MV 2026-11-28] at 30 fps 30 a second: one picture per frame (0.4 s = 12), none drawn to be dropped."""
-    return max(8, min(60, int(round(float(trans_duration) * min(40, int(fps))))))
+    """How many pictures a transition of this length has: one per frame (0.4 s = 24 at 60 fps, 12 at 30).
+    [SIGN2MV 2026-11-29] it was 40 a second (16 for 0.4 s): at 60 fps those 16 pictures covered 24 frames,
+    every third frame repeated the one before and the transition moved in a stop-start rhythm. Each transition
+    draws the frames it actually covers (frame_bounds); this is the usual count, for messages."""
+    return max(1, int(round(float(trans_duration) * int(fps))))
+
+
+def frame_bounds(durations: Sequence[float], trans_duration: float, fps: int,
+                 transitions: bool = True) -> List[Tuple[int, int, int]]:
+    """[SIGN2MV 2026-11-29] Per line of the MV: (first frame of its hold, first frame of the transition out of
+    it, first frame of the next line). Found from the running time, so nothing drifts: every picture of every
+    list starts on a whole frame and lasts whole frames. Before, the lists gave seconds (0.0333 for one frame
+    at 30 fps, holds of any length): two transition pictures could land on one frame and one was lost (the
+    picture jumped), and the gold text strip drifted from the pictures under it. The last line (and every line
+    of a lyric video, which has no transitions) has no transition: its last two numbers are equal."""
+    out: List[Tuple[int, int, int]] = []
+    pos, last = 0.0, len(durations) - 1
+    for i, d in enumerate(durations):
+        tr = float(trans_duration) if (transitions and i != last) else 0.0
+        hold = float(d) if tr == 0.0 else max(0.05, float(d) - tr)
+        out.append((int(round(pos * fps)), int(round((pos + hold) * fps)), int(round((pos + hold + tr) * fps))))
+        pos += hold + tr
+    return out
 
 
 def _scale_center(arr: np.ndarray, sc: float) -> np.ndarray:
@@ -1087,27 +1107,23 @@ def _motion_streams(proj: Dict[str, Any], timeline: List[Dict[str, Any]], base_f
                     amt: float, eased: bool, plan: List[str], trans_duration: float, trans_steps: int, frames_dir: str,
                     old_sigs: Dict[str, Any], new_sigs: Dict[str, Any], concat_lines: List[str],
                     bg_cache: Dict[Any, Image.Image], overlay: Callable[[int], Image.Image],
-                    gold_at: Optional[Callable[[int, float], int]], fps: int = 60) -> Tuple[str, List[Tuple[int, int, Any]]]:
+                    gold_at: Optional[Callable[[int], int]], fps: int = 60) -> Tuple[str, List[Tuple[int, int, Any]]]:
     """The two streams of an MV whose photos move.
     concat_lines gets the photo stream: each line's photo alone for its hold (ffmpeg moves it), then the
     transition frames drawn here (photos at their pose, text fading as always). The text stream (a concat
     file, returned) has each line's text layer for its hold and nothing during the transitions. Every piece
-    starts on a whole frame at 60 fps (found from the times, so nothing drifts), and the pieces (first
+    starts on a whole frame (found from the times, so nothing drifts), and the pieces (first
     frame, end frame, window line or None) are returned for motion.photo_chain.
     Every file in the two lists says "option framerate 60": without it the concat input keeps the picture
     reader's 1/25 s time base, every start is rounded to 40 ms and a picture shown for one frame is lost.
-    [SIGN2MV 2026-11-28] fps: the render's frame rate (60 or 30); the frames above are frames at that rate."""
+    [SIGN2MV 2026-11-28] fps: the render's frame rate (60 or 30); the frames above are frames at that rate.
+    [SIGN2MV 2026-11-29] the lines' frames come from frame_bounds (the gold text strip uses the same), and a
+    transition draws one picture per frame it covers; gold_at(i): how many characters of line i are gold when
+    its transition starts."""
     FPS = int(fps)
     RATE = rate_line(FPS)
     last = len(base_frames) - 1
-    bounds: List[Tuple[int, int, int]] = []          # per line: hold start, hold end = transition start, transition end
-    pos = 0.0
-    for i, bf in enumerate(base_frames):
-        d = bf[5]
-        hold = d if i == last else max(0.05, d - trans_duration)
-        end = pos + hold + (0.0 if i == last else trans_duration)
-        bounds.append((int(round(pos * FPS)), int(round((pos + hold) * FPS)), int(round(end * FPS))))
-        pos = end
+    bounds = frame_bounds([bf[5] for bf in base_frames], trans_duration, FPS)
     spans: List[Tuple[int, int]] = []                # per run: first and end frame the photo is seen
     for r, i0 in enumerate(run_first):
         i1 = run_first[r + 1] - 1 if r + 1 < len(run_first) else last
@@ -1147,9 +1163,8 @@ def _motion_streams(proj: Dict[str, Any], timeline: List[Dict[str, Any]], base_f
         n_tr = fte - fhe
         pieces.append((fhe, fte, None))
         text_lines.append(f"file '{empty}'\n{RATE}duration {n_tr / FPS:.6f}\n")
-        steps = [(k, fhe + (k - 1) * n_tr // trans_steps, fhe + k * n_tr // trans_steps) for k in range(1, trans_steps + 1)]
-        steps = [x for x in steps if x[2] > x[1]]
-        gold_end = gold_at(idx, max(0.05, base_frames[idx][5] - trans_duration)) if gold_at else 0
+        steps = [(k, fhe + k - 1, fhe + k) for k in range(1, n_tr + 1)]       # one picture per frame
+        gold_end = gold_at(idx) if gold_at else 0
         # (frames counted from where each photo appears: editing an earlier line does not draw these again)
         sig = "|".join([str(base_frames[idx][6]), str(base_frames[idx + 1][6]), style, f"{trans_duration:.3f}", str(trans_steps),
                         str(int(same)), f"{amt}", f"e{int(eased)}", repr(mplan[r]), repr(mplan[rb]), f"{n_tr}", f"k{gold_end}",
@@ -1168,7 +1183,7 @@ def _motion_streams(proj: Dict[str, Any], timeline: List[Dict[str, Any]], base_f
                 if k % 4 == 0:
                     _check_cancel()
                 mid = (fa + fb - 1) / 2.0
-                sm = 0.5 - 0.5 * math.cos((k / float(trans_steps)) * math.pi)
+                sm = 0.5 - 0.5 * math.cos((k / float(n_tr)) * math.pi)
                 wa = motion.warp(bgA, at(r, mid))
                 wb = wa if same else motion.warp(bgB, at(rb, mid))
                 compose_transition_frame(style, wa, wb, ovA, ovB, sm, same).save(p, compress_level=1)
@@ -1701,9 +1716,11 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
 
     # [Claude 2026-10-26] 轉場：照片層用 20 種樣式之一（固定／依序／隨機），文字層淡入淡出；
     # 格數跟秒數走（每秒 40 格）；前後同一張照片時照片不轉場。簽名含樣式、秒數、格數，換樣式才重畫。
+    # [SIGN2MV 2026-11-29] 一格一張（frame_bounds）：每句停留、每張轉場圖都落在整格上
     concat_lines = []
     TRANS_DURATION = max(0.1, float(proj.get("trans_duration", 0.40) or 0.40))
     TRANS_STEPS = transition_steps(TRANS_DURATION, FPS)
+    bounds = frame_bounds([bf[5] for bf in base_frames], TRANS_DURATION, FPS, transitions=not lyric_video)
     total_trans_pairs = max(1, len(base_frames) - 1)
     plan = transition_plan(proj, max(0, len(base_frames) - 1))
 
@@ -1725,10 +1742,17 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
                     kara_steps[_i], kara_text[_i] = _st, _clean
         kara_on = bool(kara_steps)
 
-    def _gold_at(i: int, offset: float) -> int:
+    def _kara_frames(i: int) -> List[Tuple[int, int]]:
+        """(frame, n): from that frame on, n characters of line i are gold (inside the line's hold)."""
+        fhs, fhe, _ = bounds[i]
+        return [(min(max(fhs, fhs + int(round((tm - float(timeline[i]["start"])) * FPS))), fhe), k)
+                for tm, k in kara_steps.get(i, [])]
+
+    def _gold_end(i: int) -> int:
+        """How many characters of line i are gold on the last frame of its hold (drawn into its transition)."""
         n = 0
-        for tm, k in kara_steps.get(i, []):
-            if tm - float(timeline[i]["start"]) <= offset + 1e-6:
+        for f, k in _kara_frames(i):
+            if f < bounds[i][1]:
                 n = k
         return n
 
@@ -1738,19 +1762,23 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
         m_text_concat, m_pieces = _motion_streams(proj, timeline, base_frames, m_text, run_of, run_first, mplan, m_amt,
                                                   motion.ease(proj), plan,
                                                   TRANS_DURATION, TRANS_STEPS, frames_dir, old_sigs, new_sigs, concat_lines,
-                                                  bg_cache, _overlay, (lambda i, off: _gold_at(i, off)) if kara_on else None, FPS)
+                                                  bg_cache, _overlay, _gold_end if kara_on else None, FPS)
         m_head = (motion.photo_chain(f"[0:v]format=yuv420p,fps={FPS}", m_pieces, m_amt, motion.ease(proj), FRAME_W, FRAME_H, "[mph]") + ";"
                   f"[{3 if kara_on else 2}:v]format=yuva420p,fps={FPS}[mtx];[mph][mtx]overlay=format=yuv420:eof_action=pass[v0]")
+
+    def _hold_line(path: str, n: int):
+        if n > 0:
+            concat_lines.append(f"file '{path}'\n{RATE}duration {n / FPS:.6f}\n")
 
     for idx in (range(len(base_frames)) if not motion_on else ()):
         _check_cancel()
         curr_path, curr_sc, curr_scp, st, et, dur, curr_sig = base_frames[idx]
+        fhs, fhe, fte = bounds[idx]
         if idx < len(base_frames) - 1:
             if lyric_video:
                 if idx == 0:
                     update_progress(True, "render", 65, "✨ [階段 2/4] 沒有照片：不做轉場，歌詞直接換句", "")
-                concat_lines.append(f"file '{curr_path}'\n{RATE}")
-                concat_lines.append(f"duration {dur:.4f}\n")
+                _hold_line(curr_path, fhe - fhs)
                 continue
             style = plan[idx]
             style_label = dict(TRANSITION_STYLES).get(style, style)
@@ -1763,19 +1791,17 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
             next_path, next_sc, next_scp, _, _, _, next_sig = base_frames[idx + 1]
             # [Claude 2026-10-26] 以實際照片檔判斷（間奏用專屬照片時，跟同 Scene 的歌詞段要照常轉場）
             same_photo = (curr_scp == next_scp) if (curr_scp or next_scp) else (curr_sc == next_sc)
-            hold_dur = max(0.05, dur - TRANS_DURATION)
-            concat_lines.append(f"file '{curr_path}'\n{RATE}")
-            concat_lines.append(f"duration {hold_dur:.4f}\n")
+            _hold_line(curr_path, fhe - fhs)
+            n_tr = fte - fhe                                   # one picture per frame of the transition
 
-            pair_sig = f"{curr_sig}_{next_sig}_{style}_{TRANS_DURATION:.3f}_{TRANS_STEPS}_{int(same_photo)}"
-            gold_end = _gold_at(idx, hold_dur) if kara_on else 0
+            pair_sig = f"{curr_sig}_{next_sig}_{style}_{TRANS_DURATION:.3f}_{n_tr}_{int(same_photo)}"
+            gold_end = _gold_end(idx) if kara_on else 0
             if gold_end:
                 pair_sig += f"_k{gold_end}"
             pair_key = f"trans_{idx:03d}"
             new_sigs[pair_key] = pair_sig
-            step_dur = TRANS_DURATION / TRANS_STEPS
-            trans_paths = [os.path.join(frames_dir, f"trans_{idx:03d}_{step:02d}.png") for step in range(1, TRANS_STEPS + 1)]
-            if not (old_sigs.get(pair_key) == pair_sig and all(os.path.exists(tp) for tp in (trans_paths[0], trans_paths[-1]))):
+            trans_paths = [os.path.join(frames_dir, f"trans_{idx:03d}_{step:02d}.png") for step in range(1, n_tr + 1)]
+            if trans_paths and not (old_sigs.get(pair_key) == pair_sig and all(os.path.exists(tp) for tp in (trans_paths[0], trans_paths[-1]))):
                 bgA = render_background(proj, timeline[idx], bg_cache)
                 bgB = render_background(proj, timeline[idx + 1], bg_cache)
                 ovA, ovB = _overlay(idx), _overlay(idx + 1)
@@ -1785,14 +1811,12 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
                 for step, tp in enumerate(trans_paths, start=1):
                     if step % 4 == 0:
                         _check_cancel()
-                    sm = 0.5 - 0.5 * math.cos((step / float(TRANS_STEPS)) * math.pi)
+                    sm = 0.5 - 0.5 * math.cos((step / float(n_tr)) * math.pi)
                     compose_transition_frame(style, bgA, bgB, ovA, ovB, sm, same_photo).save(tp, compress_level=1)
             for tp in trans_paths:
-                concat_lines.append(f"file '{tp}'\n{RATE}")
-                concat_lines.append(f"duration {step_dur:.4f}\n")
+                _hold_line(tp, 1)
         else:
-            concat_lines.append(f"file '{curr_path}'\n{RATE}")
-            concat_lines.append(f"duration {dur:.4f}\n")
+            _hold_line(curr_path, fhe - fhs)
 
     with open(sig_file, "w", encoding="utf-8") as f:
         # [SIGN2MV 2026-11-27] old entries of the other path stay (a signature is only ever written together
@@ -1849,26 +1873,23 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
 
         k_rate = RATE                            # the strip on the same frame grid as the text under it
 
-        def _kadd(path: str, d: float):
-            if d > 1e-4:
-                k_lines.append(f"file '{path}'\n{k_rate}duration {d:.4f}\n")
+        def _kadd(path: str, n: int):
+            if n > 0:
+                k_lines.append(f"file '{path}'\n{k_rate}duration {n / FPS:.6f}\n")
 
-        last_i = len(base_frames) - 1
+        # [SIGN2MV 2026-11-29] on the pictures' own frames (frame_bounds): it changes with them, never a frame apart
         for i in range(len(base_frames)):
             if i % 8 == 0:
                 _check_cancel()
-            d = base_frames[i][5]
-            hold = d if (i == last_i or lyric_video) else max(0.05, d - TRANS_DURATION)
-            cur_t, cur_n = 0.0, 0
-            for tm, n in kara_steps.get(i, []):
-                o = min(max(0.0, tm - float(timeline[i]["start"])), hold)
-                if o > cur_t:
-                    _kadd(_strip(i, cur_n), o - cur_t)
-                    cur_t = o
+            fhs, fhe, fte = bounds[i]
+            cur_f, cur_n = fhs, 0
+            for f, n in _kara_frames(i):
+                if f > cur_f:
+                    _kadd(_strip(i, cur_n), f - cur_f)
+                    cur_f = f
                 cur_n = n
-            _kadd(_strip(i, cur_n), hold - cur_t)
-            if i != last_i and not lyric_video:
-                _kadd(empty_p, TRANS_DURATION)
+            _kadd(_strip(i, cur_n), fhe - cur_f)
+            _kadd(empty_p, fte - fhe)
         k_lines.append(f"file '{empty_p}'\n{k_rate}")
         kara_concat = os.path.join(frames_dir, "karaoke_concat.txt")
         with open(kara_concat, "w", encoding="utf-8") as f:
