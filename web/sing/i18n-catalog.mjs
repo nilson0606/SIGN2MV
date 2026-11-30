@@ -1591,7 +1591,6 @@ export const messages = {
   "正在讀取這個 AI 翻唱版本…": "Reading this AI cover version…",
   "找不到這個 AI 翻唱版本，或它不是目前這首歌、這個 Key 的版本。": "This AI cover version is gone, or it is not a version of the loaded song and key.",
   "這個 AI 翻唱版本沒有轉換後的人聲檔。": "This AI cover version has no converted vocal file.",
-  "AI 翻唱的評分延遲不改收音延遲。": "The scoring delay of an AI cover does not change the input latency.",
   "評分對象": "Take to rescore",
   "剛唱完的這次": "The take just sung",
   "待確認": "pending",
@@ -1600,8 +1599,7 @@ export const messages = {
   "找不到這筆錄音，或它不是目前這首歌、這個 Key 的錄音。": "This recording is gone, or it is not a recording of the loaded song and key.",
   "重新評分": "Rescore",
   "重評": "rescored",
-  "唱完一次（用 RMVPE 結算）後，用不同的延遲重算剛唱完的那次，不用重唱；每次重算另存一筆分數紀錄。改了之後這首歌接著唱就用新值，換歌或重新整理回到收音延遲的設定（原唱測試那次不改）": "After a take is scored with RMVPE, score it again with another delay without singing again; each rescore is saved as its own score history row. After a change, the next takes of this song use it; another song or a reload goes back to the input latency setting (not after an original vocal test)",
-  "這次是原唱測試，收音延遲不跟著改。": "This was an original vocal test, so the input latency stays as it is.",
+  "唱完一次（用 RMVPE 結算）後，用不同的延遲重算剛唱完的那次，不用重唱；每次重算另存一筆分數紀錄。只重算分數，接著唱仍用收音延遲（延遲校正存的值）": "After a take is scored with RMVPE, score it again with another delay without singing again; each rescore is saved as its own score history row. It only scores again: the next takes still use the input latency (the value the latency check saved)",
   "沒有可以重新評分的演唱：請先唱完一次，並用 RMVPE 結算。": "Nothing to rescore: sing once first and let RMVPE score it.",
   "原唱少了「喇叭放出來、聽到再跟唱」那段延遲；這裡讓它晚這麼多才進來，模擬真人": "The original vocal skips the “hear it from the speakers, then sing” part of the delay; it comes in this much later to stand in for a real singer",
   "原唱延後＝原唱晚多少進來。結算用收音延遲往回扣；改評分延遲後，這首歌接著唱就用新值，換歌或重新整理回到收音延遲的設定（原唱測試那次不改）。": "Original delay = how late the original vocal comes in. Scoring takes back the input latency; after you change the scoring delay, the next takes of this song use it, and another song or a reload goes back to the input latency setting (not after an original vocal test).",
@@ -1657,7 +1655,6 @@ export const messages = {
   "延遲校正 · 小星星": "Latency calibration · Twinkle Twinkle Little Star",
   "校正中：跟著提示唱完，看進拍分數、調延遲，滿意就按「套用並結束」。": "Calibrating: sing to the end, look at the rhythm score, adjust the delay and press “Apply and finish” when you are happy.",
   "可略過：唱一段《小星星》找出你的收音延遲，以後評分和錄音都用它；已經調好就按「略過」。": "Optional: sing a bit of Twinkle Twinkle Little Star to find your input latency, used for scoring and recording from then on; if it is already right, press “Skip”.",
-  "原唱測試會照收音延遲讓原唱晚進來，跟你唱歌走同一條評分；改評分延遲後，這首歌接著唱就用新值，換歌或重新整理回到收音延遲的設定（原唱測試那次不改）。": "The original-vocal test lets the original vocal come in the input latency later, so it is scored the same way as your singing; after changing the scoring delay, the next takes of this song use the new value, and another song or a reload goes back to the input latency setting (not changed by an original-vocal test).",
 };
 
 export const templates = [
@@ -3563,10 +3560,7 @@ export const templates = [
   ["正在用 RMVPE 分析乾淨歌聲 {0}%…", "Analysing the dry vocal with RMVPE {0}%…", []],
   ["原唱測試完成（原唱延後 {0} ms）：總分 {1}（音準 {2}、節奏 {3}、完整度 {4}）。錄音已保存並標成「原唱測試」；存到錄音後處理後按「錄音重新評分」，可看到套用歌聲延時校正後的分數。下次按「從頭開始唱且評分」會改回你的麥克風。", "Original vocal test finished (original vocal delayed {0} ms): total {1} (pitch {2}, timing {3}, completeness {4}). The take is saved and labelled “original vocal test”; save it for post-production and click “Rescore recording” to see the score with the recorded vocal timing correction. The next “Sing from the start and score” uses your microphone again.", []],
   ["評分延遲 {0} ms 時沒有可評分的旋律。", "No scorable melody at a {0} ms scoring delay.", []],
-  ["下次演唱用收音延遲的設定 {0} ms。", "The next take uses the input latency setting, {0} ms.", []],
-  ["這首歌下次演唱的延遲暫時改成 {0} ms；換歌或重新整理後回到收音延遲的設定 {1} ms。", "The next takes of this song use {0} ms for now; another song or a reload goes back to the input latency setting, {1} ms.", []],
-  ["{0} ms（這首歌暫用）", "{0} ms (this song only)", []],
-  ["收音延遲只能設 {0}～{1} ms，這次沒有跟著改。", "Input latency must be {0} to {1} ms, so it was not changed.", []],
+  ["目前校正延遲：{0} ms。", "Current calibrated latency: {0} ms.", []],
   ["重新評分（評分延遲 {0} ms）：總分 {1}（音準 {2}、節奏 {3}、完整度 {4}）。已另存一筆分數紀錄。", "Rescored (scoring delay {0} ms): total {1} (pitch {2}, timing {3}, completeness {4}). Saved as a new score history row.", []],
   ["重新評分（評分延遲 {0} ms）：總分 {1}（音準 {2}、節奏 {3}、完整度 {4}）。瀏覽器不允許儲存紀錄，分數只顯示在這裡。", "Rescored (scoring delay {0} ms): total {1} (pitch {2}, timing {3}, completeness {4}). The browser does not allow saving history; the score is shown here only.", []],
   ["錄音時 {0} ms", "recorded at {0} ms", []],

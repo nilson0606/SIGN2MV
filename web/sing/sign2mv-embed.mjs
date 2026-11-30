@@ -174,16 +174,15 @@ $('finish-song').after(testButton);
 const originalDelay=()=>Math.max(0,Math.min(1000,Number($('offset').value)||0));
 const testStatus=document.createElement('p');
 testStatus.id='sign2mv-original-test-status';testStatus.className='status';testStatus.setAttribute('role','status');testStatus.hidden=true;
-const testHint=document.createElement('p');testHint.className='sign2mv-original-hint';
-testHint.textContent='原唱測試會照收音延遲讓原唱晚進來，跟你唱歌走同一條評分；改評分延遲後，這首歌接著唱就用新值，換歌或重新整理回到收音延遲的設定（原唱測試那次不改）。';
-$('finish-song').parentElement.after(testHint);testHint.after(testStatus);
+// [SIGN2MV 2026-11-30] the explanation under the test button is gone (user: it can go; the manuals keep it)
+$('finish-song').parentElement.after(testStatus);
 function testSay(text){testStatus.textContent=text;testStatus.hidden=!text;}
 // 「重新評分」: score the take just sung again at another delay (no singing again). Uses the RMVPE
 // pitch kept from that take; each rescore is added to the score history as its own row.
 const rescoreDelay=document.createElement('input');
 rescoreDelay.type='number';rescoreDelay.id='sign2mv-rescore-delay';rescoreDelay.min='-1000';rescoreDelay.max='2000';rescoreDelay.step='10';rescoreDelay.value='400';
 const rescoreLabel=document.createElement('label');rescoreLabel.className='sign2mv-original-delay';
-rescoreLabel.title='唱完一次（用 RMVPE 結算）後，用不同的延遲重算剛唱完的那次，不用重唱；每次重算另存一筆分數紀錄。改了之後這首歌接著唱就用新值，換歌或重新整理回到收音延遲的設定（原唱測試那次不改）';
+rescoreLabel.title='唱完一次（用 RMVPE 結算）後，用不同的延遲重算剛唱完的那次，不用重唱；每次重算另存一筆分數紀錄。只重算分數，接著唱仍用收音延遲（延遲校正存的值）';
 rescoreLabel.append('評分延遲',rescoreDelay,'ms');
 const rescoreButton=document.createElement('button');
 rescoreButton.type='button';rescoreButton.id='sign2mv-rescore';rescoreButton.className='secondary';rescoreButton.textContent='重新評分';
@@ -199,25 +198,11 @@ const rescoreStatus=document.createElement('p');
 rescoreStatus.id='sign2mv-rescore-status';rescoreStatus.className='status';rescoreStatus.setAttribute('role','status');rescoreStatus.hidden=true;
 testStatus.after(rescoreStatus);
 function rescoreSay(...parts){parts=parts.filter(Boolean);rescoreStatus.replaceChildren(...parts.flatMap((p,i)=>{const s=document.createElement('span');s.textContent=p;return i?[' ',s]:[s];}));rescoreStatus.hidden=!parts.length;}
-// The delay found here is used for the next takes of this song, except after an original-vocal test
-// (that take has no speaker path, so its best delay is not the singer's). It is temporary: the slider is
-// only moved, not saved, so another song or a reload goes back to the saved input latency (the default).
-let lastTakeTest=false,tempSong=null;
+// [SIGN2MV 2026-11-30] Rescoring only scores again: the next takes keep the saved input latency (the one the
+// latency check applied). It used to stand in for this song until another song or a reload; with the latency
+// check that was more confusing than useful (user chose this). The status line only shows the saved value.
 function savedLatency(){try{const v=localStorage.getItem('karaoke.input-latency.v1');if(v!==null&&Number.isFinite(+v))return +v;}catch{}return +$('offset').defaultValue;}
-function showLatency(ms,temporary){const offset=$('offset');offset.value=String(ms);$('offset-value').textContent=temporary?`${ms} ms（這首歌暫用）`:`${ms} ms`;}
-function syncLatency(ms){
-  if(lastTakeTest)return '這次是原唱測試，收音延遲不跟著改。';
-  const offset=$('offset');if(ms<+offset.min||ms>+offset.max)return `收音延遲只能設 ${offset.min}～${offset.max} ms，這次沒有跟著改。`;
-  const saved=savedLatency();
-  if(ms===saved){tempSong=null;showLatency(saved,false);return `下次演唱用收音延遲的設定 ${saved} ms。`;}
-  tempSong=workflow().mediaId||'';showLatency(ms,true);
-  return `這首歌下次演唱的延遲暫時改成 ${ms} ms；換歌或重新整理後回到收音延遲的設定 ${saved} ms。`;
-}
-// another song: back to the saved input latency
-new MutationObserver(()=>{if(tempSong!==null&&(workflow().mediaId||'')!==tempSong){tempSong=null;showLatency(savedLatency(),false);rescoreSay();}})
-  .observe($('player-section'),{attributes:true,attributeFilter:['data-workflow']});
-// moving the slider by hand sets the default again (app.mjs saves it)
-$('offset').addEventListener('input',()=>{tempSong=null;});
+function calibrated(){return `目前校正延遲：${savedLatency()} ms。`;}
 let savedTakes=[],coverTakes=[],takeListing=0,rescoreBusy=false;
 const takeOption=row=>new Option([row.title,new Date(row.created).toLocaleString(),translateMessage(`${Math.round(row.seconds)} 秒`),
   ...(row.delayMs!==null?[translateMessage(`錄音時 ${row.delayMs} ms`)]:[]),...(row.pending?[translateMessage('待確認')]:[])].join(' · '),row.id);
@@ -243,9 +228,9 @@ function chosenCover(){return rescoreTake.value.startsWith('cover:')?coverTakes.
 // the delay field starts from the delay that take was recorded with; an AI cover is on the song's own timeline
 function takeChosen(){
   const row=chosenSaved();
-  if(row){lastTakeTest=row.originalTest;if(row.delayMs!==null)rescoreDelay.value=String(row.delayMs);}
+  if(row){if(row.delayMs!==null)rescoreDelay.value=String(row.delayMs);}
   else if(chosenCover())rescoreDelay.value='0';
-  else if(rescoreTake.value==='last'){lastTakeTest=lastSungTest;const last=window.sign2mvRescore?.delayMs?.()??null;if(last!==null)rescoreDelay.value=String(last);}
+  else if(rescoreTake.value==='last'){const last=window.sign2mvRescore?.delayMs?.()??null;if(last!==null)rescoreDelay.value=String(last);}
   rescoreSay();
 }
 function rescoreControls(){
@@ -256,8 +241,7 @@ function rescoreControls(){
   rescoreButton.disabled=rescoreDelay.disabled=working||!ready;rescoreTake.disabled=working||!rescoreTake.options.length;
   return last;
 }
-let lastSungTest=false;
-window.addEventListener('sign2mv-rescore',()=>{lastSungTest=lastTakeTest=originalTest.active;const last=rescoreControls();if(last!==null)rescoreDelay.value=String(last);rescoreSay();
+window.addEventListener('sign2mv-rescore',()=>{const last=rescoreControls();if(last!==null)rescoreDelay.value=String(last);rescoreSay();
   // a take starting (no last take yet) only drops the 'just sung' entry; the list itself is refreshed after it
   if(last===null){rescoreTake.querySelector('option[value=last]')?.remove();rescoreControls();return;}
   void refreshTakes('last');setTimeout(()=>{void refreshTakes();},3000);});   // the take is archived a moment later
@@ -273,7 +257,7 @@ let takesAt=0;
 function refreshTakesSoon(){const now=Date.now();if(now-takesAt<2000)return;takesAt=now;void refreshTakes();}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTakesSoon();});
 window.addEventListener('focus',refreshTakesSoon);
-rescoreDelay.addEventListener('change',()=>{if(rescoreDelay.disabled)return;const ms=Math.max(-1000,Math.min(2000,Math.round(+rescoreDelay.value||0)));rescoreDelay.value=String(ms);rescoreSay(chosenCover()?'AI 翻唱的評分延遲不改收音延遲。':syncLatency(ms));});
+rescoreDelay.addEventListener('change',()=>{if(rescoreDelay.disabled)return;const ms=Math.max(-1000,Math.min(2000,Math.round(+rescoreDelay.value||0)));rescoreDelay.value=String(ms);});
 rescoreButton.addEventListener('click',async()=>{
   const ms=Math.max(-1000,Math.min(2000,Math.round(+rescoreDelay.value||0)));rescoreDelay.value=String(ms);
   const cover=chosenCover();
@@ -283,7 +267,7 @@ rescoreButton.addEventListener('click',async()=>{
       const r=await window.sign2mvRescore.runCover(cover.id,ms,percent=>rescoreSay(`正在用 RMVPE 分析 AI 翻唱人聲 ${percent}%…`));
       if(r.score===null)rescoreSay(`評分延遲 ${ms} ms 時沒有可評分的旋律。`);
       else rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,
-        `評分難度：${translateMessage(({standard:'標準',strict:'嚴格',relaxed:'寬鬆'})[r.difficulty]||'標準')}。`,'AI 翻唱的評分延遲不改收音延遲。');
+        `評分難度：${translateMessage(({standard:'標準',strict:'嚴格',relaxed:'寬鬆'})[r.difficulty]||'標準')}。`,calibrated());
     }catch(error){rescoreSay(`無法重新評分這個 AI 翻唱版本：${translateMessage(error.message)}`);void refreshTakes();}
     finally{rescoreBusy=false;rescoreControls();}
     return;
@@ -296,7 +280,7 @@ rescoreButton.addEventListener('click',async()=>{
       const kept=r.kept?'':'分析結果沒能存回這筆錄音，下次重新評分要再分析一次。';
       if(r.score===null)rescoreSay(`評分延遲 ${ms} ms 時沒有可評分的旋律。`,kept);
       else rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,
-        `評分難度：${translateMessage(({standard:'標準',strict:'嚴格',relaxed:'寬鬆'})[r.difficulty]||'標準')}。`,kept,syncLatency(ms));
+        `評分難度：${translateMessage(({standard:'標準',strict:'嚴格',relaxed:'寬鬆'})[r.difficulty]||'標準')}。`,kept,calibrated());
     }catch(error){rescoreSay(`無法重新評分這筆錄音：${translateMessage(error.message)}`);void refreshTakes();}
     finally{rescoreBusy=false;rescoreControls();}
     return;
@@ -304,7 +288,7 @@ rescoreButton.addEventListener('click',async()=>{
   const r=window.sign2mvRescore?.run?.(ms);
   if(!r){rescoreSay('沒有可以重新評分的演唱：請先唱完一次，並用 RMVPE 結算。');rescoreControls();return;}
   if(r.score===null){rescoreSay(`評分延遲 ${ms} ms 時沒有可評分的旋律。`);return;}
-  rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,syncLatency(ms));
+  rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,calibrated());
 });
 rescoreControls();void refreshTakes();
 function workflow(){try{return JSON.parse($('player-section').dataset.workflow||'{}');}catch{return {};}}

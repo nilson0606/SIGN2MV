@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Sing page: rescoring only scores again. The next takes always use the input latency (the value the latency
+  check saved) instead of the rescore delay standing in for this song until another song or a reload; the
+  status line ends with the current calibrated latency. The note under the original-vocal test is gone
+  (the manuals keep it). Tooltip, both manuals (zh/en) and English strings updated.
 
 - MV camera motion: four more kinds and 「緩起緩停」 (ease in and out). Pan corner to corner, pull out from a corner,
   push in while turning (the turn follows the amount: about 1.4, 2.6, 4.8 degrees, small enough for the turned
