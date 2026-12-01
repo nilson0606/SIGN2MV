@@ -240,7 +240,7 @@ export function createSegmentRecording(options) {
     // Preserve an existing choice inherited by splitting or an older draft, without offering other sections' takes.
     const inherited=p.takeId&&!partTakes.some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
     if(p.takeId&&![...$('take').options].some(o=>o.value===p.takeId))option($('take'),p.takeId,inherited?`沿用已選錄音 · ${takeName(inherited)||inherited.title} · ${new Date(inherited.created).toLocaleString()}`:'已選版本未找到');$('take').value=p.takeId||'';
-    $('take-count').textContent=`本段共有 ${partTakes.length} 個錄音版本，全部列出；可重錄多次，沒有三次上限。${inherited?'另保留草稿原先選用的錄音，可改選本段版本。':''}`;
+    $('take-count').textContent=`本段共有 ${partTakes.length} 個錄音版本，全部列出；可重錄多次。${inherited?'另保留草稿原先選用的錄音，可改選本段版本。':''}`;
     const missing=missingSegmentRanges(draft,eligible,Number($('delay').value)||0,$('output').value!=='voice');$('coverage').textContent=missing.length?`待補錄或涵蓋不足：${missing.join('、')}。可改選本段版本，或明確勾選保留靜音。`:'所有段落都有可用人聲；可試合完整版本。';
     $('loop').setAttribute('aria-pressed',String(loop));$('loop').textContent=loop?'停止循環練唱':'循環練唱本段';$('record').disabled=!!capture||conflict||!ref||(guideMode!=='original'&&!ref.hasPreview);
   }

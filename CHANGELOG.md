@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Sing page, segment takes: the take count no longer says there is no three-take limit (zh/en).
 - Sing page: rescoring only scores again. The next takes always use the input latency (the value the latency
   check saved) instead of the rescore delay standing in for this song until another song or a reload; the
   status line ends with the current calibrated latency. The note under the original-vocal test is gone

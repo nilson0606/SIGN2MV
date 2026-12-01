@@ -282,7 +282,7 @@ export const messages = {
   "單段試聽與完整試合都先完成混音，再播放音檔。調整音量後會重新混音，完成後接續目前位置播放。滿意後按「存到錄音後處理」，不必重錄。純人聲原檔試聽不套用音量調整。": "Segment previews and full mixes are rendered completely before playback. Changing levels rebuilds the mix, then resumes at the current position. Save for post-production when satisfied; no need to record again. Raw vocal preview ignores level adjustments.",
   "挑選本段演唱版本": "Choose a take for this segment",
   "本段採用的演唱版本": "Selected take for this segment",
-  "只列出本段錄音，可重錄多次，沒有三次上限。": "Takes are listed for this segment only. You can record as many as you need.",
+  "只列出本段錄音，可重錄多次。": "Takes are listed for this segment only. You can record as many as you need.",
   "試聽選用版本": "Preview selected take",
   "刪除此版錄音": "Delete this take",
   "試合完整一版／滿意後保存 · 預設人聲＋伴樂，歌聲校正跟著收音延遲": "Assemble a full mix / Save when satisfied · Default vocals + backing, vocal correction follows the input latency",
@@ -3245,8 +3245,8 @@ export const templates = [
     ]
   ],
   [
-    "本段共有 {0} 個錄音版本，全部列出；可重錄多次，沒有三次上限。{1}",
-    "All {0} takes for this segment are listed. Record as many as needed; there is no three-take limit. {1}",
+    "本段共有 {0} 個錄音版本，全部列出；可重錄多次。{1}",
+    "All {0} takes for this segment are listed. Record as many as needed. {1}",
     [
       0,
       1
