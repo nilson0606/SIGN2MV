@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- MV picture cards: eight new no-GPU original styles with 16 expressive facial features — four Pillow-rendered
+  「極簡_gemini」 engines (現代, 古風, 可愛, 科幻) and four Bezier-vector + glow 「極簡_SVG」 engines powered by
+  `resvg-py` (現代, 古風, 可愛, 科幻, placed under 「極簡_claude」 and marked recommended). The original 「極簡」
+  engine is renamed to 「極簡_claude」. Updating from an earlier install requires running `install.bat` again to
+  install `resvg-py`; if it has not been installed yet, the four SVG choices are shown disabled in the menu with
+  an `install.bat` hint while the other styles continue to work.
+- MV camera motion: enabled by default for new MV projects (Random, Strong 20%); existing projects keep their
+  saved setting.
+- MV title & intro cards: English song titles and titles over 8 characters no longer widen letter spacing;
+  intro card titles automatically scale down when needed to fit without clipping.
+- MV render speedup & incremental cache (zero quality loss): Stage 1/2 frame and transition generation run
+  multithreaded, transitions use NumPy compositing, Stage 3 runs adaptive multi-process chunked encoding
+  across GPU/CPU sessions, and ~10 s line-aligned segment MP4s are cached in `frames/seg_cache/`. Re-rendering
+  after replacing a few photos or tweaking a couple of lines reuses unchanged segments losslessly (`-c:v copy`)
+  and shows `⚡ 沿用 X/Y 段視訊快取` in progress and completion messages (`SIGN2MV_RENDER_WORKERS`,
+  `SIGN2MV_ENCODE_CHUNKS`, and `SIGN2MV_SEG_CACHE` allow manual overrides).
+- MV photo cards: replacing a single scene photo updates only that scene card instead of rebuilding the whole list;
+  the file picker restricts selection to image files.
+- Server (`server.py`): preserve an existing `Cache-Control` response header instead of overwriting it.
+
 ## 2026.12.02
 
 - Sing page, segment takes: the take count no longer says there is no three-take limit (zh/en).

@@ -122,10 +122,17 @@ def _gray(path):
 
 @pytest.mark.parametrize("fps,motion_on", [(30, False), (60, False), (30, True), (60, True)])
 def test_every_transition_picture_is_one_frame_of_its_own(client, root, monkeypatch, fps, motion_on):
-    fonts = sorted(__import__("pathlib").Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc"))
-    if not fonts:
+    from pathlib import Path
+    font_candidates = [
+        *sorted(Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc")),
+        Path(r"C:\Windows\Fonts\msjh.ttc"),
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+    ]
+    cjk_font = next((p for p in font_candidates if p.exists()), None)
+    if not cjk_font:
         pytest.skip("no CJK font in this environment")
-    monkeypatch.setenv("SIGN2MV_MV_FONT", str(fonts[0]))
+    monkeypatch.setenv("SIGN2MV_MV_FONT", str(cjk_font))
+    core._font.cache_clear()
     monkeypatch.setenv("SIGN2MV_FORCE_CPU", "1")
     slug, pdir = _project(client, root)
     proj = client.get(f"/api/mv/project/{slug}").json()["project"]
@@ -141,11 +148,11 @@ def test_every_transition_picture_is_one_frame_of_its_own(client, root, monkeypa
     # the photo list: every picture on its own whole frame, where ffmpeg puts it too
     pics = _listed(frames / "concat.txt", fps)
     assert _pts(frames / "concat.txt") == [at for _, at, _ in pics]
-    trans = [(name, at, n) for name, at, n in pics if f"/{tag}" in name]
+    trans = [(name, at, n) for name, at, n in pics if Path(name).name.startswith(tag)]
     assert trans and all(n == 1 for _, _, n in trans)
     groups = {}
     for name, at, _ in trans:
-        groups.setdefault(name.rsplit("/", 1)[1].split("_")[1], []).append(at)
+        groups.setdefault(Path(name).name.split("_")[1], []).append(at)
     assert len(groups) >= 24
     for g in groups.values():
         assert len(g) == round(0.4 * fps) and g == list(range(g[0], g[0] + len(g)))

@@ -84,7 +84,7 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
         # while recording (microphone, traces, jobs): only a saved version there is a finished file.
         if request.method not in ("GET", "HEAD", "OPTIONS") and (not sr or request.url.path == "/sr/renders"):
             ctx.finished.request()
-        if not request.url.path.startswith("/media/"):
+        if not request.url.path.startswith("/media/") and "cache-control" not in response.headers:
             response.headers["Cache-Control"] = "no-store"
         return response
 

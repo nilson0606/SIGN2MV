@@ -25,6 +25,7 @@ personal use.
 | basic-pitch 0.4.0 (ONNX model, installed without TensorFlow) | melody transcription | Apache-2.0 |
 | pretty_midi, mir_eval | MIDI | MIT |
 | tinysoundfont | sound-font synthesis | MIT |
+| resvg-py 0.5.0 (bundles Rust `resvg` / `usvg` 0.48.1) | SVG vector picture cards (`極簡_SVG`) | MIT (`resvg-py`); Apache-2.0 OR MIT (`resvg` / `usvg`) |
 | diffusers, transformers, accelerate, bitsandbytes, sentencepiece, protobuf (and what they need: `installer/requirements/sana.lock.txt`) | AI picture cards; installed only when AI drawing is first used | Apache-2.0 / BSD |
 
 ## Models and sounds

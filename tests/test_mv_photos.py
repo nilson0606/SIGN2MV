@@ -44,6 +44,13 @@ def test_a_new_project_starts_with_random_transitions(client, root):
     assert all(a != b for a, b in zip(plan, plan[1:]))
     old = {k: v for k, v in data.items() if not k.startswith("transition_")}
     assert set(core.transition_plan(old, 12)) == {"fade"}
+    # [2026-12-03] New projects start with camera motion enabled (random, strong 20%); old projects without the
+    # field keep motion off.
+    from app.mvstudio import motion
+    assert data["motion_enabled"] is True and data["motion_mode"] == "random" and data["motion_amount"] == "strong"
+    assert 0 < data["motion_seed"] <= 0x7FFFFFFF
+    assert motion.enabled(data) and motion.amount(data) == 0.20
+    assert not motion.enabled({k: v for k, v in data.items() if not k.startswith("motion_")})
 
 
 def test_files_written_by_something_else_are_not_used(client, root):
@@ -163,16 +170,26 @@ def _aligned_project(client, root, secs=24):
 def test_render_without_photos_is_a_lyric_video(client, root, monkeypatch):
     """No photo anywhere: one plain background for every line and no transition frames (they were three
     quarters of the render time); with a single photo the render works as before."""
+    from pathlib import Path
     import subprocess
     import time
 
     import pytest
-    fonts = sorted(__import__("pathlib").Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc"))
-    if not fonts:
+    font_candidates = [
+        *sorted(Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc")),
+        Path(r"C:\Windows\Fonts\msjh.ttc"),
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+    ]
+    cjk_font = next((p for p in font_candidates if p.exists()), None)
+    if not cjk_font:
         pytest.skip("no CJK font in this environment")
-    monkeypatch.setenv("SIGN2MV_MV_FONT", str(fonts[0]))
+    monkeypatch.setenv("SIGN2MV_MV_FONT", str(cjk_font))
+    core._font.cache_clear()
     monkeypatch.setenv("SIGN2MV_FORCE_CPU", "1")
     sid, slug, pdir = _aligned_project(client, root)
+    proj = core.load_project_dict(slug)
+    proj["motion_enabled"] = False
+    core.save_project_dict(proj)
 
     def render():
         t0 = time.time()

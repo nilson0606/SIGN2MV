@@ -1037,3 +1037,237 @@ def test_the_page_keeps_the_way_cards_were_ordered(client, root):
     assert _post(client, "/api/mv/cards/remove", slug=slug).json()["removed"] == 1
     again = _post(client, "/api/mv/cards/plan", slug=slug, grade="premium", follow=False).json()
     assert again["follow"] is False and "follow" not in again["world"]
+
+
+def test_gemini_style_draws_distinct_cards_and_all_tones():
+    """Gemini minimalist style (style='gemini') is deterministic, supports every tone, special frame,
+    composite place and legacy scene, and renders distinctly from Claude's style='simple'."""
+    world = cardworld.make_world(42, "premium")
+    specs = [
+        "w2|sea|sunset|clear|duo_back|birds|wide|c|0",
+        "w2|rooftop|night|clear|solo_back|shooting|moon|c|1",
+        "w2|lake|dusk|clear|duo_hands|fireflies|mirror|c|2",
+        "w2|street|dusk|rain|solo_walk|umbrella|mid|l|3",
+        "w2|classroom|golden|clear|duo_sit|petals|window|r|4",
+        "w2|snowtown|night|snow|solo_front|lantern|globe|c|5",
+        "w2|coast.lighthouse.none.near|dawn|clear|solo_open|birds|sil|c|6",
+        "w2|forest|golden|clear|duo_hug|leaves|split|c|7",
+        "w2|room|sunset|clear|none|candle|still|c|8",
+        "w2|hill|dawn|clear|duo_hands|none|hands|c|9",
+        "w2|park|day|clear|duo_walk|balloons|photo|c|10",
+        "w2|bridge|dusk|clear|duo_apart|thread|memory|c|11",
+        "w2|pier|night|clear|solo_back|fireworks|tilt|c|12",
+    ]
+    for sp in specs:
+        im = cards.draw(sp, 0, "fresh", 42, world, style="gemini")
+        assert im.size == (1920, 1080) and im.mode == "RGB", sp
+        assert len(set(im.resize((48, 27)).getdata())) > 20, sp
+    # Deterministic and visually distinct from Claude's simple style
+    s0 = specs[0]
+    g1 = cards.draw(s0, 0, "fresh", 42, world, style="gemini")
+    g2 = cards.draw(s0, 0, "fresh", 42, world, style="gemini")
+    c1 = cards.draw(s0, 0, "fresh", 42, world, style="simple")
+    assert g1.tobytes() == g2.tobytes()
+    assert g1.tobytes() != c1.tobytes()
+    # All 10 tones work on Gemini style (manga stays monochrome)
+    tones = {t: cards.draw(s0, 0, t, 42, world, style="gemini") for t in cards.TONES}
+    assert len({im.tobytes() for im in tones.values()}) == len(cards.TONES)
+    assert all(r == g == b for r, g, b in tones["manga"].resize((32, 18)).getdata())
+    # Legacy scene name also renders cleanly; unknown style raises KeyError
+    assert cards.draw("shooting_star", 0, "night", 42, None, style="gemini").size == (1920, 1080)
+    try:
+        cards.draw(s0, 0, "fresh", 42, world, style="unknown_style")
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("unknown style should raise KeyError")
+
+
+def test_gemini_v3_four_engines_faces_grammar_and_diversity():
+    """All 4 independent Gemini engines (modern, ancient, cute, scifi) render pairwise distinct images from each
+    other and from Claude; legacy v2 aliases remain accepted; all 4 engines visibly differentiate facial emotions
+    (laugh/cry/shy/angry) in front-facing mid/close shots and honour quantities, family cast, verb frames, icons,
+    emoji, landmarks, and repeated-noun diversity."""
+    world = cardworld.make_world(77, "premium")
+    base_spec = "w2|sea|sunset|clear|duo_front|birds|mid|c|0|smile.1.m"
+    primary_styles = ("simple",) + tuple(cards.GEMINI_VARIANTS.keys())
+    assert primary_styles == ("simple", "gemini", "gemini_ancient", "gemini_cute", "gemini_scifi")
+    imgs = {st: cards.draw(base_spec, 0, "fresh", 77, world, style=st) for st in primary_styles}
+    # All 5 minimalist styles produce pairwise distinct 1920x1080 RGB pictures
+    assert len({im.tobytes() for im in imgs.values()}) == 5
+    for st, im in imgs.items():
+        assert im.size == (1920, 1080) and im.mode == "RGB", st
+
+    # Backward-compatible v2 style keys still draw cleanly without crashing
+    for old_st in cards.GEMINI_ALIASES:
+        im = cards.draw(base_spec, 0, "fresh", 77, world, style=old_st)
+        assert im.size == (1920, 1080) and im.mode == "RGB", old_st
+
+    # Full semantic coverage across all 4 engines: emotions, quantities, family roles, verb frames, icons, emoji, landmarks
+    rich_specs = [
+        "w2|aurora.torii.lanternline.near|night|clear|duo_hands|rose|give|c|0|love.3.m",
+        "w2|bamboo.pagoda.reeds|dawn|clear|solo_back|e_cherry_blossom|under|l|1|tear.2.a",
+        "w2|cloudsea.ferris.stringlights|golden|clear|duo_walk|crown|toward|r|2|laugh.1.c",
+        "w2|lavender.windmill.bunting|sunset|clear|solo_front|coffee|mid|c|3|lonely.4.e",
+        "w2|waterfall.castle.candles|dusk|rain|duo_hug|guitar|wide|c|4|cry.1.p",
+        "w2|savanna.bigtree.wheat|golden|clear|solo_walk|camera|mid|l|5|firm.1.g",
+        "w2|terraces.waterwheel.sunflowers|day|clear|solo_sit|rose|mid|r|6|shy.5.f",
+        "w2|skyline.lighthouse.railing|night|snow|solo_front|lantern|close|c|0|angry.2.o",
+    ]
+    styles_cycle = ("gemini", "gemini_ancient", "gemini_cute", "gemini_scifi")
+    for idx, sp in enumerate(rich_specs):
+        st = styles_cycle[idx % len(styles_cycle)]
+        im = cards.draw(sp, 0, "fresh", 77, world, style=st)
+        assert im.size == (1920, 1080) and im.mode == "RGB", (st, sp)
+        assert len(set(im.resize((48, 27)).getdata())) > 15, (st, sp)
+
+    # Same noun drawn 4 times (n_var = 0..3) produces 4 visually distinct compositions
+    noun_imgs = [
+        cards.draw(f"w2|park|golden|clear|solo_front|rose|mid|c|{n}|smile.1.m", 0, "fresh", 77, world, style="gemini")
+        for n in range(4)
+    ]
+    assert len({im.tobytes() for im in noun_imgs}) == 4
+
+    # Facial emotions visibly alter rendered pixels on EVERY one of the 4 Gemini engines
+    for st in styles_cycle:
+        emo_bytes = {
+            emo: cards.draw(f"w2|park|day|clear|solo_front|none|close|c|0|{emo}.1.m", 0, "fresh", 77, world, style=st).tobytes()
+            for emo in ("laugh", "cry", "shy", "angry")
+        }
+        assert len(set(emo_bytes.values())) == 4, f"emotions did not differ on {st}"
+
+
+def test_api_cards_draw_supports_gemini_style_and_preserves_on_redraw(client, root):
+    """/api/mv/cards/draw accepts all 4 Gemini styles (modern/ancient/cute/scifi), stores them in cards.json,
+    preserves them when redrawing for another tone, never overwrites user photos, and rejects unknown style names."""
+    sid, slug, pdir = _aligned_project(client, root)
+    scenes = pdir / "scenes"
+    tl = core.load_project_dict(slug)["timeline"]
+    lyric_scenes = sorted({int(s["scene"]) for s in tl if not core.instrumental_key(s)})
+    mine = lyric_scenes[0]
+    assert client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(mine)},
+                       files={"file": ("u.png", png("green"), "image/png")}).json()["status"] == "ok"
+
+    plan = _post(client, "/api/mv/cards/plan", slug=slug, grade="premium").json()
+    scene_slots = [e["slot"] for e in plan["empty"] if e["slot"].startswith("scene:")]
+    target = scene_slots[0]
+    # Invalid style rejected with 400
+    assert _post(client, "/api/mv/cards/draw", slug=slug, slot=target, tone="fresh", style="bogus").status_code == 400
+    # Draw with gemini_scifi style
+    r1 = _post(client, "/api/mv/cards/draw", slug=slug, slot=target, tone="fresh", style="gemini_scifi")
+    assert r1.status_code == 200 and r1.json()["style"] == "gemini_scifi"
+    st1 = _post(client, "/api/mv/cards/done", slug=slug, grade="premium").json()
+    hit1 = next(c for c in st1["cards"] if c["slot"] == target)
+    assert hit1["style"] == "gemini_scifi" and hit1["tone"] == "fresh"
+    # Redraw for another tone without passing style: keeps gemini_scifi style
+    r2 = _post(client, "/api/mv/cards/draw", slug=slug, slot=target, tone="night", redraw=True)
+    assert r2.status_code == 200 and r2.json()["style"] == "gemini_scifi"
+    st2 = _post(client, "/api/mv/cards/done", slug=slug, grade="premium").json()
+    hit2 = next(c for c in st2["cards"] if c["slot"] == target)
+    assert hit2["style"] == "gemini_scifi" and hit2["tone"] == "night"
+    # Draw another slot with gemini_ancient and verify both styles coexist in cards.json
+    if len(scene_slots) > 1:
+        t2 = scene_slots[1]
+        assert _post(client, "/api/mv/cards/draw", slug=slug, slot=t2, tone="fresh", style="gemini_ancient").status_code == 200
+        st3 = _post(client, "/api/mv/cards/done", slug=slug, grade="premium").json()
+        by_slot = {c["slot"]: c["style"] for c in st3["cards"]}
+        assert by_slot[target] == "gemini_scifi" and by_slot[t2] == "gemini_ancient"
+    # User photo untouched
+    assert _middle(scenes / f"scene_{mine:02d}.png") == (0, 128, 0)
+    # Remove clears gemini cards cleanly
+    removed = _post(client, "/api/mv/cards/remove", slug=slug).json()["removed"]
+    assert removed == (2 if len(scene_slots) > 1 else 1)
+
+
+def test_gemini_svg_four_engines_faces_grammar_and_api(client, root):
+    """All 4 SVG vector engines (svg_modern, svg_ancient, svg_cute, svg_scifi) render 1920x1080 RGB images
+    pairwise distinct from each other, Claude, and all 4 Pillow Gemini styles; honour emotions, special frames,
+    semantic specs, and /api/mv/cards/draw style persistence."""
+    world = cardworld.make_world(88, "premium")
+    base_spec = "w2|sea|sunset|clear|duo_front|birds|mid|c|0|smile.1.m"
+    all_primary = ("simple",) + tuple(cards.GEMINI_VARIANTS.keys()) + tuple(cards.GEMINI_SVG_VARIANTS.keys())
+    assert len(all_primary) == 9
+    imgs = {st: cards.draw(base_spec, 0, "fresh", 88, world, style=st) for st in all_primary}
+    # All 9 minimalist styles produce pairwise distinct 1920x1080 RGB pictures
+    assert len({im.tobytes() for im in imgs.values()}) == 9
+    for st, im in imgs.items():
+        assert im.size == (1920, 1080) and im.mode == "RGB", st
+
+    svg_styles = tuple(cards.GEMINI_SVG_VARIANTS.keys())
+    rich_specs = [
+        "w2|bridge|dusk|rain|duo_walk|umbrella|mid|c|3|tear.1.m",
+        "w2|skyline.lighthouse.railing|sunset|clear|duo_lean|coffee|mid|c|2|smile.2.f",
+        "w2|aurora.torii.lanternline.near|night|clear|duo_front|rose|hands|c|0|love.3.m",
+        "w2|waterfall.castle.candles|night|snow|duo_hug|lantern|window|c|1|shy.2.p",
+        "w2|bamboo.pagoda.reeds|dawn|clear|solo_back|e_cherry_blossom|mirror|l|1|tear.2.a",
+        "w2|cloudsea.ferris.stringlights|golden|clear|duo_walk|crown|split|r|2|laugh.1.c",
+        "w2|park|day|clear|duo_sit|guitar|globe|c|0|miss.1.m",
+        "w2|pier|night|clear|solo_away|stars|moon|c|0|lonely.1.m",
+    ]
+    for idx, sp in enumerate(rich_specs):
+        st = svg_styles[idx % len(svg_styles)]
+        im = cards.draw(sp, 0, "fresh", 88, world, style=st)
+        assert im.size == (1920, 1080) and im.mode == "RGB", (st, sp)
+        assert len(set(im.resize((48, 27)).getdata())) > 15, (st, sp)
+
+    # Facial emotions visibly alter rendered pixels on EVERY one of the 4 SVG engines
+    for st in svg_styles:
+        emo_bytes = {
+            emo: cards.draw(f"w2|park|day|clear|solo_front|none|close|c|0|{emo}.1.m", 0, "fresh", 88, world, style=st).tobytes()
+            for emo in ("laugh", "cry", "shy", "angry")
+        }
+        assert len(set(emo_bytes.values())) == 4, f"SVG emotions did not differ on {st}"
+
+    # API round-trip: save, preserve style on tone redraw, coexist with Pillow style, leave user photo untouched
+    sid, slug, pdir = _aligned_project(client, root)
+    scenes = pdir / "scenes"
+    tl = core.load_project_dict(slug)["timeline"]
+    lyric_scenes = sorted({int(s["scene"]) for s in tl if not core.instrumental_key(s)})
+    mine = lyric_scenes[0]
+    assert client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(mine)},
+                       files={"file": ("u.png", png("green"), "image/png")}).json()["status"] == "ok"
+
+    plan = _post(client, "/api/mv/cards/plan", slug=slug, grade="premium").json()
+    scene_slots = [e["slot"] for e in plan["empty"] if e["slot"].startswith("scene:")]
+    target = scene_slots[0]
+    r1 = _post(client, "/api/mv/cards/draw", slug=slug, slot=target, tone="fresh", style="gemini_svg_ancient")
+    assert r1.status_code == 200 and r1.json()["style"] == "gemini_svg_ancient"
+    r2 = _post(client, "/api/mv/cards/draw", slug=slug, slot=target, tone="night", redraw=True)
+    assert r2.status_code == 200 and r2.json()["style"] == "gemini_svg_ancient"
+    if len(scene_slots) > 1:
+        t2 = scene_slots[1]
+        assert _post(client, "/api/mv/cards/draw", slug=slug, slot=t2, tone="fresh", style="gemini_svg_modern").status_code == 200
+        st3 = _post(client, "/api/mv/cards/done", slug=slug, grade="premium").json()
+        by_slot = {c["slot"]: c["style"] for c in st3["cards"]}
+        assert by_slot[target] == "gemini_svg_ancient" and by_slot[t2] == "gemini_svg_modern"
+    assert _middle(scenes / f"scene_{mine:02d}.png") == (0, 128, 0)
+    removed = _post(client, "/api/mv/cards/remove", slug=slug).json()["removed"]
+    assert removed == (2 if len(scene_slots) > 1 else 1)
+
+
+def test_svg_cards_gracefully_disabled_when_resvg_missing(client, root, monkeypatch):
+    """When an existing install updates without re-running install.bat (missing resvg_py),
+    /api/mv/cards/plan marks SVG styles unavailable with an actionable install.bat hint,
+    /api/mv/cards/draw returns a clear 503 message, and non-SVG styles continue working."""
+    from app.mvstudio import card_gemini_svg
+
+    monkeypatch.setattr(card_gemini_svg, "resvg_py", None)
+    st = cards.svg_status()
+    assert st["available"] is False and "install.bat" in st["reason"]
+
+    sid, slug, pdir = _aligned_project(client, root)
+    plan = _post(client, "/api/mv/cards/plan", slug=slug, grade="premium").json()
+    assert plan["status"] == "ok"
+    assert plan["svg"]["available"] is False and "install.bat" in plan["svg"]["reason"]
+
+    slot = next(e["slot"] for e in plan["empty"] if e["slot"].startswith("scene:"))
+    r_svg = _post(client, "/api/mv/cards/draw", slug=slug, slot=slot, tone="fresh", style="gemini_svg_modern")
+    assert r_svg.status_code == 503
+    detail = r_svg.json().get("detail", "")
+    assert "install.bat" in detail and "No module named" not in detail
+
+    r_ok = _post(client, "/api/mv/cards/draw", slug=slug, slot=slot, tone="fresh", style="gemini")
+    assert r_ok.status_code == 200 and r_ok.json()["style"] == "gemini"
+
+
+

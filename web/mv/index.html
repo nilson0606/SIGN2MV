@@ -328,10 +328,11 @@
     .live-layer .lv-badge { font-size: 1.45cqw; padding: .25cqw .85cqw; border-radius: .45cqw; background: #a82630;
       border: 1px solid #ffe18c; color: #fffaeb; }
     .live-layer .lv-credit { position: absolute; left: 4.8%; top: 11.8%; color: #ffdc96; font-size: 1.25cqw; white-space: nowrap; }
-    .live-layer .lv-card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -58%); width: 51%;
-      padding: 2cqw 1cqw; border-radius: 1.2cqw; background: rgba(12,16,28,.86); border: 2px solid rgba(245,215,135,.94);
+    .live-layer .lv-card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -58%);
+      min-width: 51%; max-width: 82%; width: fit-content; box-sizing: border-box;
+      padding: 2cqw 3.2cqw; border-radius: 1.2cqw; background: rgba(12,16,28,.86); border: 2px solid rgba(245,215,135,.94);
       text-align: center; color: #fff8e1; }
-    .live-layer .lv-card .h { font-size: 4.4cqw; font-weight: 800; }
+    .live-layer .lv-card .h { font-size: 4.4cqw; font-weight: 800; white-space: nowrap; }
     .live-layer .lv-card .c1 { font-size: 1.35cqw; color: #e1dccd; margin-top: 1.2cqw; }
     .live-layer .lv-card .c2 { font-size: 2cqw; color: #ffd778; font-weight: 800; margin-top: .9cqw; }
     .live-layer .lv-sub { position: absolute; left: 50%; top: 81.8%; transform: translateX(-50%); max-width: 94%;
@@ -1115,8 +1116,16 @@
               </select>
               <span id="cardsFollowNote" style="display:none; font-size:12px; color:#fde68a; flex:0 1 auto; white-space:normal;"></span>
               <label for="selCardStyle" style="font-size:12px; color:#f5d0fe; font-weight:600; flex:0 0 auto;">畫風</label>
-              <select id="selCardStyle" onchange="cardStyleChanged(); cardThemeFill(true)" title="極簡：程式自己畫，很快，每台電腦都能用。AI 繪圖：用這台電腦的顯示卡畫（每張約 9 秒），第一次會先下載約 15 GB 的模型；水彩質感，每張圖卡是同一對人物。AI 有四種：「一般」照圖卡的計畫畫、看得到臉；「不露臉」人物都畫成背影、側身或臉轉開；「純風景」只畫場景、光線、天氣和東西，沒有人；「小人物」是風景裡有遠遠的小小人影" style="font-size:12px; padding:3px 6px; width:auto; min-width:0; flex:0 0 auto; border-color:rgba(232,121,249,0.6);">
-                <option value="simple">極簡</option>
+              <select id="selCardStyle" onchange="cardStyleChanged(); cardThemeFill(true)" title="九種免顯卡原創畫風，每台電腦都能快速繪製、共用十種色調：極簡_claude（平塗漫畫風）；四種極簡_gemini（Pillow 繪製：現代／古風／可愛／科幻，含16種五官表情）；四種極簡_SVG（向量貝茲曲線＋漸層光暈＋resvg-py 渲染：現代／古風／可愛／科幻）。AI 繪圖：用這台電腦的顯示卡畫（每張約 9 秒），第一次會先下載約 15 GB 的模型；水彩質感，每張圖卡是同一對人物。AI 有四種：「一般」照圖卡的計畫畫、看得到臉；「不露臉」人物都畫成背影、側身或臉轉開；「純風景」只畫場景、光線、天氣和東西，沒有人；「小人物」是風景裡有遠遠的小小人影" style="font-size:12px; padding:3px 6px; width:auto; min-width:0; flex:0 0 auto; border-color:rgba(232,121,249,0.6);">
+                <option value="simple">極簡_claude</option>
+                <option value="gemini_svg_modern">極簡_SVG・現代（推薦）</option>
+                <option value="gemini_svg_ancient">極簡_SVG・古風（推薦）</option>
+                <option value="gemini_svg_cute">極簡_SVG・可愛（推薦）</option>
+                <option value="gemini_svg_scifi">極簡_SVG・科幻（推薦）</option>
+                <option value="gemini">極簡_gemini・現代</option>
+                <option value="gemini_ancient">極簡_gemini・古風</option>
+                <option value="gemini_cute">極簡_gemini・可愛</option>
+                <option value="gemini_scifi">極簡_gemini・科幻</option>
                 <option value="kplain">AI 繪圖・一般</option>
                 <option value="kaway">AI 繪圖・不露臉</option>
                 <option value="knone">AI 繪圖・純風景</option>
@@ -1223,23 +1232,23 @@
             <select id="selTransStyle" onchange="onTransitionSettingChanged()" style="padding:4px 6px;"></select>
             <button type="button" class="btn btn-sm" id="btnTransReshuffle" onclick="reshuffleTransitions()" title="隨機模式：重新抽一組轉場（同一組每次合成結果都一樣）">🎲 重新抽</button>
           </div>
-          <!-- [SIGN2MV 2026-11-27] camera motion (app/mvstudio/motion.py): an option, off by default -->
+          <!-- [SIGN2MV 2026-11-27] camera motion (app/mvstudio/motion.py): on by default for new projects (random, 20% strong) -->
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" title="勾選後照片會慢慢推近、拉遠或平移；歌名、字幕、金色字和頻譜不動。每張照片也可以在照片卡上自己選">
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="chkMotion" onchange="onMotionSettingChanged()" style="width:16px; height:16px; accent-color:var(--gold);" />
+              <input type="checkbox" id="chkMotion" checked onchange="onMotionSettingChanged()" style="width:16px; height:16px; accent-color:var(--gold);" />
               <span style="color:var(--gold); font-weight:800;">🎥 運鏡</span>
             </label>
-            <span id="motionOpts" style="display:none; flex-basis:100%; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span id="motionOpts" style="display:flex; flex-basis:100%; align-items:center; gap:6px; flex-wrap:wrap;">
               <select id="selMotionMode" onchange="onMotionSettingChanged()" style="padding:4px 6px;">
                 <option value="fixed">固定一種</option>
                 <option value="sequence">依序（輪流）</option>
-                <option value="random">隨機</option>
+                <option value="random" selected>隨機</option>
               </select>
               <select id="selMotionStyle" onchange="onMotionSettingChanged()" style="padding:4px 6px;"></select>
               <select id="selMotionAmount" onchange="onMotionSettingChanged()" style="padding:4px 6px;" title="照片放大多少來移動：越大動得越多，照片也越模糊">
                 <option value="light">輕（放大 5%）</option>
                 <option value="medium">中（放大 10%）</option>
-                <option value="strong">強（放大 20%）</option>
+                <option value="strong" selected>強（放大 20%）</option>
               </select>
               <label style="display:flex; align-items:center; gap:4px; cursor:pointer;" title="勾選後每張照片的運鏡開頭慢、中間快、結尾慢；不勾就是從頭到尾一樣快">
                 <input type="checkbox" id="chkMotionEase" onchange="onMotionSettingChanged()" style="width:15px; height:15px; accent-color:var(--gold);" /><span>緩起緩停</span>
@@ -1426,10 +1435,10 @@
 
   <!-- Hidden file inputs for audio, single scene & batch scene upload -->
   <input type="file" id="hiddenAudioUpload" accept=".wav,.mp3,.m4a,.flac,audio/*" style="display:none;" onchange="onAudioFileSelected(event)" />
-  <input type="file" id="hiddenSceneUpload" accept="image/*" style="display:none;" onchange="onSceneFileSelected(event)" />
-  <input type="file" id="hiddenInsertPhotos" accept="image/*" multiple style="display:none;" onchange="onInsertPhotosSelected(event)" />
-  <input type="file" id="hiddenInstUpload" accept="image/*" style="display:none;" onchange="onInstFileSelected(event)" />
-  <input type="file" id="hiddenBatchSceneUpload" accept="image/*" multiple style="display:none;" onchange="onBatchSceneFilesSelected(event)" />
+  <input type="file" id="hiddenSceneUpload" accept=".png,.jpg,.jpeg,.webp,.bmp,.gif" style="display:none;" onchange="onSceneFileSelected(event)" />
+  <input type="file" id="hiddenInsertPhotos" accept=".png,.jpg,.jpeg,.webp,.bmp,.gif" multiple style="display:none;" onchange="onInsertPhotosSelected(event)" />
+  <input type="file" id="hiddenInstUpload" accept=".png,.jpg,.jpeg,.webp,.bmp,.gif" style="display:none;" onchange="onInstFileSelected(event)" />
+  <input type="file" id="hiddenBatchSceneUpload" accept=".png,.jpg,.jpeg,.webp,.bmp,.gif" multiple style="display:none;" onchange="onBatchSceneFilesSelected(event)" />
   <input type="file" id="hiddenProjectJsonImport" accept=".json,application/json" style="display:none;" onchange="onProjectJsonFileSelected(event)" />
 
   <script src="sign2mv-mv.js"></script>
@@ -1745,17 +1754,11 @@
       }
     }
 
-    function renderSceneGallery() {
-      const grid = document.getElementById('sceneGalleryGrid');
-      grid.innerHTML = '';
-      scheduleCardsRefresh();   // [SIGN2MV] how many of the photos are simple cards may have changed
-      const tl = (currentProject && currentProject.timeline) ? currentProject.timeline : [];
-
-      currentScenesList.forEach(sc => {
-        const card = document.createElement('div');
-        const isFlashed = lastCascadeSceneIds.includes(parseInt(sc.scene_id));
-        card.className = 'scene-card' + (isFlashed ? ' card-cascade-flash' : '');
-        card.id = `scene_card_${sc.scene_id}`;
+    function buildSceneCard(sc, tl) {
+      const card = document.createElement('div');
+      const isFlashed = lastCascadeSceneIds.includes(parseInt(sc.scene_id));
+      card.className = 'scene-card' + (isFlashed ? ' card-cascade-flash' : '');
+      card.id = `scene_card_${sc.scene_id}`;
 
         card.ondragover = (e) => {
           e.preventDefault();
@@ -1892,10 +1895,59 @@
               oninput="updateSceneLyricText(${sc.scene_id}, ${primaryIdx}, this.value)" />
           </div>
         `;
-        grid.appendChild(card);
+        return card;
+    }
+
+    function renderSceneGallery() {
+      const grid = document.getElementById('sceneGalleryGrid');
+      grid.innerHTML = '';
+      scheduleCardsRefresh();   // [SIGN2MV] how many of the photos are simple cards may have changed
+      const tl = (currentProject && currentProject.timeline) ? currentProject.timeline : [];
+      currentScenesList.forEach(sc => {
+        grid.appendChild(buildSceneCard(sc, tl));
       });
       updateSelectedScenesCount();
       renderInstrumentalPanel();
+    }
+
+    function refreshSingleSceneCard(sceneId) {
+      const sid = parseInt(sceneId, 10);
+      const grid = document.getElementById('sceneGalleryGrid');
+      const oldCard = document.getElementById(`scene_card_${sid}`);
+      const sc = currentScenesMap[sid];
+      if (!grid || !oldCard || !sc || grid.children.length !== currentScenesList.length) {
+        renderSceneGallery();
+        renderTimelineTable();
+        return;
+      }
+      const tl = (currentProject && currentProject.timeline) ? currentProject.timeline : [];
+      oldCard.replaceWith(buildSceneCard(sc, tl));
+      // Update only matching scene thumbnails inside timeline table without rebuilding all rows
+      const thumbUrl = sc.exists
+        ? `/api/mv/media?path=${encodeURIComponent(sc.path)}&t=${sc.mtime || Date.now()}&thumb=480`
+        : '';
+      document.querySelectorAll(`[data-scene-thumb="${sid}"]`).forEach(el => {
+        if (thumbUrl) {
+          if (el.tagName === 'IMG') {
+            el.src = thumbUrl;
+          } else {
+            const img = document.createElement('img');
+            img.className = 'scene-thumb';
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.src = thumbUrl;
+            img.dataset.sceneThumb = String(sid);
+            img.title = `點擊更換 Scene ${sid} 分鏡圖`;
+            img.onclick = () => triggerUploadScene(sid);
+            el.replaceWith(img);
+          }
+        }
+      });
+      scheduleCardsRefresh();
+      updateSelectedScenesCount();
+      if (tl.some(seg => INST_TYPES.includes(seg.type) && parseInt(seg.scene, 10) === sid)) {
+        renderInstrumentalPanel();
+      }
     }
 
     // ===== [Claude 2026-10-26] 前奏／間奏／尾奏（使用者決定：多段間奏可增刪、每段專屬照片、前奏尾奏可選名牌卡或照片＋字）=====
@@ -3017,7 +3069,7 @@
       currentProject.motion_enabled = document.getElementById('chkMotion').checked;
       currentProject.motion_mode = document.getElementById('selMotionMode').value || 'random';
       currentProject.motion_style = document.getElementById('selMotionStyle').value || 'zoomin';
-      currentProject.motion_amount = document.getElementById('selMotionAmount').value || 'light';
+      currentProject.motion_amount = document.getElementById('selMotionAmount').value || 'strong';
       currentProject.motion_ease = document.getElementById('chkMotionEase').checked;
       currentProject.render_height = parseInt(document.getElementById('selRenderHeight').value, 10) || 1080;
       currentProject.render_fps = parseInt(document.getElementById('selRenderFps').value, 10) || 60;
@@ -3156,7 +3208,7 @@
       document.getElementById('chkMotion').checked = !!p.motion_enabled;
       document.getElementById('selMotionMode').value = ['fixed', 'sequence', 'random'].includes(p.motion_mode) ? p.motion_mode : 'random';
       sel.value = MOTION_KEYS.includes(p.motion_style) ? p.motion_style : 'zoomin';
-      document.getElementById('selMotionAmount').value = MOTION_AMOUNTS[p.motion_amount] ? p.motion_amount : 'light';
+      document.getElementById('selMotionAmount').value = MOTION_AMOUNTS[p.motion_amount] ? p.motion_amount : 'strong';
       document.getElementById('chkMotionEase').checked = !!p.motion_ease;
       updateMotionControlsUI();
     }
@@ -3168,7 +3220,7 @@
       scheduleAutoSave();
       const p = currentProject;
       if (!p.motion_enabled) { showToast('✔ 已關閉運鏡：照片不動'); return; }
-      const amt = { light: '輕（放大 5%）', medium: '中（放大 10%）', strong: '強（放大 20%）' }[p.motion_amount] || '輕（放大 5%）';
+      const amt = { light: '輕（放大 5%）', medium: '中（放大 10%）', strong: '強（放大 20%）' }[p.motion_amount] || '強（放大 20%）';
       showToast(`🎥 運鏡：${p.motion_mode === 'fixed' ? '全片「' + motionLabel(p.motion_style) + '」' : (p.motion_mode === 'sequence' ? '九種輪流' : '隨機')}，幅度${amt}${p.motion_ease ? '・緩起緩停' : ''}（每張照片也可以在照片卡上自己選）`);
     }
     // ===== [SIGN2MV 2026-11-28] 成品畫質與每秒格數（app/mvstudio/core.py render_spec）=====
@@ -3508,8 +3560,8 @@
           <td>
             <div style="display:flex; align-items:center; gap:8px;">
               ${thumbUrl
-                ? `<img class="scene-thumb" loading="lazy" decoding="async" src="${thumbUrl}" title="點擊更換 Scene ${seg.scene} 分鏡圖" onclick="triggerUploadScene(${seg.scene})" />`
-                : `<div class="scene-thumb" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:#9ca9be;" onclick="triggerUploadScene(${seg.scene})">上傳圖</div>`
+                ? `<img class="scene-thumb" data-scene-thumb="${seg.scene}" loading="lazy" decoding="async" src="${thumbUrl}" title="點擊更換 Scene ${seg.scene} 分鏡圖" onclick="triggerUploadScene(${seg.scene})" />`
+                : `<div class="scene-thumb" data-scene-thumb="${seg.scene}" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:#9ca9be;" onclick="triggerUploadScene(${seg.scene})">上傳圖</div>`
               }
               <div>
                 <div style="font-size:11px; color:var(--text-muted);">幕次</div>
@@ -3732,7 +3784,9 @@
       const title = p.title || '未命名歌曲';
       let html = '';
       if ((type === 'intro' || type === 'outro') && seg.display !== 'photo_text') {
-        html += `<div class="lv-card"><div class="h">${liveEsc(p.title_spaced || title.split('').join('  '))}</div>
+        const heroTxt = p.title_spaced || ((/[A-Za-z]/.test(title) || title.length > 8) ? title : title.split('').join('  '));
+        const heroFs = heroTxt.length > 14 ? Math.max(2.1, +(62 / heroTxt.length).toFixed(2)) : 4.4;
+        html += `<div class="lv-card"><div class="h" style="font-size:${heroFs}cqw">${liveEsc(heroTxt)}</div>
           <div class="c1">${sign2mvLabel(p, 'lyricist')}${liveEsc(p.lyricist || '')}　　${sign2mvLabel(p, 'composer')}${liveEsc(p.composer || '')}</div>
           <div class="c2">${sign2mvLabel(p, 'original')}${liveEsc(p.original_singer || '')}${(p.cover_singer || MV_BRAND.singer) ? '　　' + sign2mvLabel(p, 'cover') + liveEsc(p.cover_singer || MV_BRAND.singer) : ''}</div></div>`;
       }
@@ -4444,8 +4498,7 @@
             currentScenesMap = {};
             currentScenesList.forEach(sc => { currentScenesMap[sc.scene_id] = sc; });
             lastCascadeSceneIds = [parseInt(sceneId)];
-            renderSceneGallery();
-            renderTimelineTable();
+            refreshSingleSceneCard(sceneId);
           } else {
             await loadProject(currentSlug, true);
           }
@@ -4567,12 +4620,25 @@
     let cardsState = null, aiPolling = false;
     // AI 的四種模式：前兩種是畫法（都照規劃畫人、會畫臉）；後兩種是「畫誰」，畫法用加強引導
     // [2026-11-18] AI 繪圖只有一個模型（FLUX.2 klein 4B；Sana 拿掉了），四種模式差在人物怎麼露面
+    const SIMPLE_STYLES = {
+      simple: '極簡_claude',
+      gemini: '極簡_gemini・現代',
+      gemini_ancient: '極簡_gemini・古風',
+      gemini_cute: '極簡_gemini・可愛',
+      gemini_scifi: '極簡_gemini・科幻',
+      gemini_svg_modern: '極簡_SVG・現代',
+      gemini_svg_ancient: '極簡_SVG・古風',
+      gemini_svg_cute: '極簡_SVG・可愛',
+      gemini_svg_scifi: '極簡_SVG・科幻',
+    };
     const AI_STYLES = { kplain: 'AI 繪圖・一般', kaway: 'AI 繪圖・不露臉', knone: 'AI 繪圖・純風景', ksmall: 'AI 繪圖・小人物' };
     const AI_MODES = { kplain: { way: 'klein', people: '' }, kaway: { way: 'klein', people: 'away' }, knone: { way: 'klein', people: 'none' }, ksmall: { way: 'klein', people: 'small' } };
-    function cardStyle() {      // 'simple', or one of the AI ways
+    function cardStyle() {      // 'simple', 'gemini', or one of the AI ways
       const sel = document.getElementById('selCardStyle');
       const opt = sel && sel.options[sel.selectedIndex];
-      return opt && AI_STYLES[sel.value] && !opt.disabled ? sel.value : 'simple';
+      if (!opt || opt.disabled) return 'simple';
+      if (SIMPLE_STYLES[sel.value] || AI_STYLES[sel.value]) return sel.value;
+      return 'simple';
     }
     // [SIGN2MV 2026-11-19] 排法：照歌詞（預設：歌詞提到的時段、場景照它）或故事線（從早走到晚）。選單記住使用者選的；
     // 已經有圖卡的歌照它自己存的排法補畫，要重抽才換，所以兩者不同時在旁邊註明
@@ -4610,10 +4676,11 @@
     // 「極簡清新」「AI 繪圖・清新」。同一段字也放進第一頁名牌卡最下面那一行（cardIntroFill）。
     function cardThemeText() {
       const st = document.getElementById('selCardStyle'), tn = document.getElementById('selCardTone');
-      const zh = st.options[0].textContent.trim() === '極簡';
+      const zh = st.options[0].textContent.trim().startsWith('極簡');
       const b = tn.options[tn.selectedIndex].textContent.trim();
       if (AI_STYLES[st.value]) return (zh ? 'AI 繪圖・' : 'AI drawing · ') + b;
-      return zh ? '極簡' + b : st.options[0].textContent.trim() + ' · ' + b;
+      const label = st.options[st.selectedIndex].textContent.trim().replace(/(?:（推薦）|\s*\(Recommended\))$/, '');
+      return label + ' · ' + b;
     }
     // 第一頁名牌卡最下面那一行：「<畫風色調> · 立體聲珍藏母帶」。只換程式自己代填過的字（原本的預設、或之前代填的），自己打的不動
     const INTRO_TAILS = [' · 立體聲珍藏母帶', ' · Stereo master'];
@@ -4625,7 +4692,7 @@
       const head = tail ? now.slice(0, -tail.length) : '';
       const ours = !now || (tail && (['高畫質敘事分鏡與空鏡美學', 'Narrative storyboard'].includes(head) || cardThemeIsOurs(head)));
       if (!ours) return;
-      const text = cardThemeText() + (st.options[0].textContent.trim() === '極簡' ? INTRO_TAILS[0] : INTRO_TAILS[1]);
+      const text = cardThemeText() + (st.options[0].textContent.trim().startsWith('極簡') ? INTRO_TAILS[0] : INTRO_TAILS[1]);
       if (inp.value === text) return;
       inp.value = text;
       syncProjectFields();
@@ -4638,7 +4705,7 @@
       const tn = document.getElementById('selCardTone');
       const tones = Object.values(CARD_TONES).concat(tn ? [...tn.options].map(o => o.textContent.trim()) : []);
       return OLD_THEMES.includes(text) ||
-        (['極簡', 'AI 繪圖', 'Simple', 'AI drawing'].some(h => text.startsWith(h)) && tones.some(x => x && text.endsWith(x)));
+        (['極簡_claude', '極簡_gemini', '極簡_SVG', '極簡', 'AI 繪圖', 'Simple', 'AI drawing'].some(h => text.startsWith(h)) && tones.some(x => x && text.endsWith(x)));
     }
     function cardThemeFill(force) {
       const inp = document.getElementById('inpStyleTheme');
@@ -4664,9 +4731,16 @@
         follow.value = want === 'story' ? 'story' : 'lyrics';
       }
       cardFollowNote();
-      const style = document.getElementById('selCardStyle'), ai = state.ai || {};
+      const style = document.getElementById('selCardStyle'), ai = state.ai || {}, svg = state.svg || { available: true, reason: '' };
       if (style) {
         [...style.options].forEach(opt => {
+          if (opt.value.startsWith('gemini_svg_')) {
+            if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent;
+            opt.disabled = !svg.available;
+            opt.textContent = svg.available ? opt.dataset.baseLabel : (SIMPLE_STYLES[opt.value] + '（請重跑 install.bat 啟用）');
+            opt.title = svg.available ? '' : (svg.reason || '');
+            return;
+          }
           if (!AI_STYLES[opt.value]) return;
           opt.disabled = !ai.available;
           opt.textContent = ai.available ? AI_STYLES[opt.value] : AI_STYLES[opt.value] + '（這台電腦不能用）';
@@ -4676,11 +4750,13 @@
           style.dataset.ready = '1';
           let want = 'simple';
           try { want = localStorage.getItem('sign2mv.cardStyle') || 'simple'; } catch (e) { /* private mode */ }
-          want = ({ ai: 'kplain', pag: 'kplain', steps: 'kplain', away: 'kaway', none: 'knone', small: 'ksmall' })[want] || want;   // 之前 Sana 時期記住的畫風，對到現在的四種
-          style.value = AI_STYLES[want] && ai.available ? want : 'simple';
+          want = ({ ai: 'kplain', pag: 'kplain', steps: 'kplain', away: 'kaway', none: 'knone', small: 'ksmall',
+                    gemini_geo: 'gemini', gemini_mist: 'gemini_ancient', gemini_line: 'gemini_scifi' })[want] || want;   // 舊版記住的畫風對到現在的選項
+          const ok = (AI_STYLES[want] && ai.available) || (want.startsWith('gemini_svg_') ? svg.available : !!SIMPLE_STYLES[want]);
+          style.value = ok ? want : 'simple';
           cardStyleChanged();
         }
-        if (!ai.available && AI_STYLES[style.value]) style.value = 'simple';
+        if ((!ai.available && AI_STYLES[style.value]) || (!svg.available && style.value.startsWith('gemini_svg_'))) style.value = 'simple';
       }
       cardThemeFill(false);
       // an AI card can be drawn again on its own (another picture of the same plan)
@@ -4830,7 +4906,8 @@
         cardsShow(state);
         return;
       }
-      if (cardStyle() !== 'simple') {
+      const curStyle = cardStyle();
+      if (AI_STYLES[curStyle]) {
         const ai = state.ai || {};
         if (ai.busy) { setInlineStatus('step2StatusBox', 'err', '⚠️ AI 繪圖正在畫另一首歌的圖卡，等它畫完再按。'); return; }
         const mins = Math.max(1, Math.round(todo.length * 9 / 60));
@@ -4840,7 +4917,7 @@
           if (!confirm(`第一次用 AI 繪圖，要先下載繪圖模型（約 15 GB）和程式庫（約 0.4 GB），放在 SIGN2MV 的資料夾裡。\n下載只有這一次，需要網路；之後畫圖不用網路。\n\n下載完會接著畫 ${todo.length} 張圖卡，大約 ${mins} 分鐘。\n要開始嗎？`)) return;
         } else if (!confirm(`用 AI 畫 ${todo.length} 張圖卡，大約 ${mins} 分鐘（每張約 9 秒）。\n畫的時候顯示卡會被佔用，翻唱和字幕辨識會排在後面。\n\n要開始嗎？`)) return;
         cardThemeFill(true);
-        await aiStart(Object.assign({ tone }, AI_MODES[cardStyle()]), todo.length, false);
+        await aiStart(Object.assign({ tone }, AI_MODES[curStyle]), todo.length, false);
         return;
       }
       cardThemeFill(true);
@@ -4850,7 +4927,7 @@
       for (const item of todo) {
         if (cardsStop || slug !== currentSlug) break;
         try {
-          await cardsCall('draw', { slug, slot: item.slot, tone, redraw: item.redraw });
+          await cardsCall('draw', { slug, slot: item.slot, tone, redraw: item.redraw, style: curStyle });
           done += 1;
         } catch (e) {
           // a slot that got a photo in the meantime is simply skipped; anything else ends the run

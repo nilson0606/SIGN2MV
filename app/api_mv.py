@@ -453,7 +453,7 @@ def router(ctx: Context) -> APIRouter:
         except (TypeError, ValueError):
             scene_count = 12
         lang = "en" if settings_mod.effective_language(cfg) == "en" else "zh"
-        proj = {"slug": slug, "title": title, "title_spaced": "  ".join(list(title)), "badge": core.default_badge(lang),
+        proj = {"slug": slug, "title": title, "title_spaced": core.default_title_spaced(title), "badge": core.default_badge(lang),
                 "lyricist": sanitize_no_ai(body.get("lyricist", ""), ""), "composer": sanitize_no_ai(body.get("composer", ""), ""),
                 "original_singer": sanitize_no_ai(body.get("original_singer", ""), ""),
                 "cover_singer": core.BRAND["singer"], "studio": core.BRAND["studio"], "credit_lang": lang,
@@ -465,7 +465,13 @@ def router(ctx: Context) -> APIRouter:
                 # [2026-11-17] asked for by the user: a new project starts with random transitions (a project
                 # made before keeps what it has; one without the field is still one fixed cross-fade)
                 "transition_mode": "random",
-                "transition_seed": (int(hashlib.sha256(slug.encode("utf-8")).hexdigest()[:8], 16) & 0x7FFFFFFF) or 1}
+                "transition_seed": (int(hashlib.sha256(slug.encode("utf-8")).hexdigest()[:8], 16) & 0x7FFFFFFF) or 1,
+                # [2026-12-03] asked for by the user: a new project starts with camera motion on (random, strong 20%)
+                # (a project made before keeps what it has)
+                "motion_enabled": True,
+                "motion_mode": "random",
+                "motion_amount": "strong",
+                "motion_seed": (int(hashlib.sha256(f"{slug}:motion".encode("utf-8")).hexdigest()[:8], 16) & 0x7FFFFFFF) or 1}
         proj["outro_desc"] = core.default_outro(proj)
         (Path(core.project_dir(slug)) / "scenes").mkdir(parents=True, exist_ok=True)
         core.accepted_photos(str(Path(core.project_dir(slug)) / "scenes"))    # starts the (empty) list of photos
@@ -1433,9 +1439,10 @@ def router(ctx: Context) -> APIRouter:
                 pr = core._photo_print(fp) or ""
                 info = known.get(pr)
                 if info and core.photo_ok(illust_dir, fp):
+                    st_val = str(info.get("style") or "")
                     have.append({"slot": f"scene:{int(m.group(1))}" if m else f"inst:{mi.group(1)}", "card": info["card"],
                                  "look": int(info.get("look", 0) or 0), "tone": info["tone"], "file": fn, "print": pr,
-                                 "style": "ai" if info.get("style") == "ai" else "",
+                                 "style": st_val if (st_val == "ai" or st_val in cards.GEMINI_ALL_STYLES) else "",
                                  "aiseed": int(info.get("aiseed", 0) or 0),
                                  "aiway": str(info.get("aiway") or ""),
                                  "aipeople": str(info.get("aipeople") or "")})
@@ -1509,7 +1516,8 @@ def router(ctx: Context) -> APIRouter:
                 empty.append({"slot": slot, "card": name, "look": look})
         return {"empty": empty, "cards": have, "tone": rec["tone"] or "fresh", "tones": list(cards.TONES),
                 "timeline": len(tl), "seed": seed, "world": world, "round": rnd,
-                "grade": (world or {}).get("grade", "simple"), "follow": bool((world or {}).get("follow")), "ai": ai_info(slug)}
+                "grade": (world or {}).get("grade", "simple"), "follow": bool((world or {}).get("follow")),
+                "ai": ai_info(slug), "svg": cards.svg_status()}
 
     def card_keep(state: Dict[str, Any]) -> Dict[str, Any]:
         """The record of the cards that are there, as it is written back with a new card."""
@@ -1522,6 +1530,8 @@ def router(ctx: Context) -> APIRouter:
                     out[c["print"]]["aiway"] = c["aiway"]
                 if c.get("aipeople"):
                     out[c["print"]]["aipeople"] = c["aipeople"]
+            elif c.get("style") in cards.GEMINI_ALL_STYLES:
+                out[c["print"]]["style"] = c["style"]
         return out
 
     def card_placed(proj: Dict[str, Any], slot: str, out_path: Path) -> None:
@@ -1538,11 +1548,11 @@ def router(ctx: Context) -> APIRouter:
 
     def card_save(illust_dir: str, out_path: Path, name: str, look: int, tone: str, state: Dict[str, Any],
                   keep: Dict[str, Any], replace_print: str, slug: str, img: Any = None,
-                  extra: Optional[Dict[str, Any]] = None) -> None:
+                  extra: Optional[Dict[str, Any]] = None, style: str = "simple") -> None:
         """img: the picture when it was not drawn here (an AI card); extra: what the record says besides."""
         seed, world = state["seed"], state["world"]
         if img is None:
-            img = cards.draw(name, look, tone, seed, world)
+            img = cards.draw(name, look, tone, seed, world, style=style)
         os.makedirs(illust_dir, exist_ok=True)
         part = out_path.with_name(out_path.name + ".part")
         try:
@@ -1559,7 +1569,10 @@ def router(ctx: Context) -> APIRouter:
         known.update(keep)
         known.pop(replace_print, None)
         if pr:
-            known[pr] = dict({"card": name, "look": look, "tone": tone, "seed": seed}, **(extra or {}))
+            rec_extra = dict(extra or {})
+            if style in cards.GEMINI_ALL_STYLES and "style" not in rec_extra:
+                rec_extra["style"] = style
+            known[pr] = dict({"card": name, "look": look, "tone": tone, "seed": seed}, **rec_extra)
         cards.write_record(illust_dir, tone, known, seed, world, state["round"])
         if world:
             cards.note_history(core.LIBRARY_ROOT, slug, world)
@@ -1585,9 +1598,10 @@ def router(ctx: Context) -> APIRouter:
         except ProjectNotFound as exc:
             return jerr(404, str(exc))
         slot, tone = str(body.get("slot", "")), str(body.get("tone", "fresh"))
+        req_style = str(body.get("style") or "").strip()
         illust_dir = proj["illust_dir"]
         out_path = card_slot_path(illust_dir, slot)
-        if out_path is None or tone not in cards.TONES:
+        if out_path is None or tone not in cards.TONES or (req_style and req_style not in cards.STYLES):
             return jerr(400, "簡易圖卡的資料不正確")
         state = await asyncio.to_thread(card_state, proj, card_grade(body), card_follow(body))
         old_print = ""
@@ -1598,19 +1612,26 @@ def router(ctx: Context) -> APIRouter:
             if hit.get("style") == "ai":
                 return jerr(409, "這一張是 AI 圖卡，請用它自己的「重畫」")
             name, look = hit["card"], hit["look"]
+            hit_style = str(hit.get("style") or "")
+            draw_style = req_style or (hit_style if hit_style in cards.GEMINI_ALL_STYLES else "simple")
             old_print = core._photo_print(str(out_path)) or ""
         else:
             hit = next((c for c in state["empty"] if c["slot"] == slot), None)
             if not hit:
                 return jerr(409, "這一格已經有照片，沒有畫簡易圖卡")
             name, look = hit["card"], hit["look"]
+            draw_style = req_style or "simple"
+        if draw_style in cards.GEMINI_SVG_VARIANTS:
+            svg_st = cards.svg_status()
+            if not svg_st["available"]:
+                return jerr(503, svg_st["reason"])
         try:
             await asyncio.to_thread(card_save, illust_dir, out_path, name, look, tone, state, card_keep(state),
-                                    old_print, str(proj.get("slug") or ""))
+                                    old_print, str(proj.get("slug") or ""), None, None, draw_style)
         except Exception as e:  # noqa: BLE001
             return jerr(500, f"簡易圖卡畫不出來：{e}")
         card_placed(proj, slot, out_path)
-        return {"status": "ok", "slot": slot, "card": name, "look": look, "tone": tone}
+        return {"status": "ok", "slot": slot, "card": name, "look": look, "tone": tone, "style": draw_style}
 
     # ---- AI picture cards (Sana) ------------------------------------------------------------------------
     # [2026-11-17] The same plan as the simple cards (where, in what light, who does what), drawn by an image

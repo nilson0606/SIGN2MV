@@ -204,8 +204,11 @@ def test_render_with_motion(client, root, monkeypatch):
     prints = {s["scene_id"]: s["print"] for s in data["scenes"] if s.get("exists")}
     assert len(set(prints.values())) == 3 and all(prints.values())
     proj = data["project"]
+    assert proj["motion_enabled"] is True and proj["motion_mode"] == "random" and proj["motion_amount"] == "strong"
 
-    # off (the default): the render of before, no motion frames
+    # off (explicit): renders as before, no motion frames
+    proj["motion_enabled"] = False
+    assert client.post("/api/mv/project/save", json=proj).json()["status"] == "ok"
     out = core.execute_mv_render_pipeline(core.load_project_dict(slug))
     assert out["status"] == "ok"
     frames = pdir / "frames"
@@ -300,7 +303,7 @@ def test_render_without_motion_shows_every_transition_frame(client, root, monkey
         client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(n)},
                     files={"file": (f"{n}.png", png_bytes(textured(n)), "image/png")})
     proj = client.get(f"/api/mv/project/{slug}").json()["project"]
-    proj.update(transition_mode="fixed", transition_style="slideleft")
+    proj.update(motion_enabled=False, transition_mode="fixed", transition_style="slideleft")
     client.post("/api/mv/project/save", json=proj)
     p = core.load_project_dict(slug)
     out = core.execute_mv_render_pipeline(p)
@@ -391,3 +394,314 @@ def test_stopping_during_encoding_still_stops(client, root, monkeypatch):
     assert not t.is_alive() and tm.time() - t0 < 10
     assert "err" in res and "out" not in res
     core.CANCEL_REQUESTED = False
+
+
+def test_fast_transition_bit_exact_and_chunk_split_helpers():
+    """Accelerated premultiplied transition composer matches compose_transition_frame bit-for-bit, and
+    chunk planning keeps every boundary aligned on exact lines & integer frame sums."""
+    bgA = textured(11)
+    bgB = textured(12)
+    ovA = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ovA.paste(Image.new("RGBA", (600, 120), (240, 210, 120, 200)), (660, 820))
+    ovB = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ovB.paste(Image.new("RGBA", (600, 120), (140, 200, 255, 190)), (660, 820))
+    premA, aA = core._premul_overlay(ovA)
+    premB, aB = core._premul_overlay(ovB)
+    A_arr = np.asarray(bgA, dtype=np.float32)
+    B_arr = np.asarray(bgB, dtype=np.float32)
+
+    for style in ("fade", "slideleft", "circleopen", "zoomin", "blur"):
+        for same in (False, True):
+            for s in (0.25, 0.5, 0.85):
+                ref = np.asarray(core.compose_transition_frame(style, bgA, bgB, ovA, ovB, s, same))
+                fast = np.asarray(core._compose_transition_fast(
+                    style, A_arr, None if same else B_arr, premA, aA, premB, aB, s, same,
+                ))
+                assert int(np.max(np.abs(ref.astype(int) - fast.astype(int)))) == 0, (style, same, s)
+
+    # Chunk split invariants
+    durs = [3.5, 4.0, 2.8, 5.1, 3.2, 4.4, 3.0, 4.5, 3.3, 4.2]
+    bnds = core.frame_bounds(durs, 0.40, 60, transitions=True)
+    for k in (1, 2, 3, 4):
+        sp = core.plan_chunk_splits(bnds, k)
+        assert sp[0][0] == 0 and sp[-1][1] == len(bnds)
+        assert all(a < b and a2 == b for (a, b), (a2, _) in zip(sp, sp[1:]))
+        chunk_frames = sum(bnds[b - 1][2] - bnds[a][0] for a, b in sp)
+        assert chunk_frames == bnds[-1][2]
+
+    # Auto-adaptive heuristics stay safe on short clips, low-core CPUs, and non-motion GPU encodes
+    assert core.choose_encode_chunks(4, 3000, 60, True, "h264_nvenc") == 1
+    assert core.choose_encode_chunks(12, 1800, 60, True, "h264_nvenc") == 1
+    assert core.choose_encode_chunks(12, 3600, 60, False, "h264_nvenc") == 1
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="no ffmpeg")
+def test_chunked_encode_matches_single_process_parity(client, root, monkeypatch):
+    """Real FFmpeg parity test (works on Windows & Linux): 3-way parallel chunked encode produces valid
+    MP4 with identical resolution/fps, matching duration, continuous camera motion across the chunk boundary,
+    and clean _chunks cleanup."""
+    from pathlib import Path
+    font_candidates = [
+        *sorted(Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc")),
+        Path(r"C:\Windows\Fonts\msjh.ttc"),
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+    ]
+    cjk_font = next((p for p in font_candidates if p.exists()), None)
+    if not cjk_font:
+        pytest.skip("no CJK font in this environment")
+    monkeypatch.setenv("SIGN2MV_MV_FONT", str(cjk_font))
+    core._font.cache_clear()
+    monkeypatch.setenv("SIGN2MV_FORCE_CPU", "1")
+    monkeypatch.setenv("SIGN2MV_RENDER_WORKERS", "4")
+
+    sid, slug, pdir = _aligned_project(client, root)
+    for n in (1, 2, 3):
+        up = client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(n)},
+                         files={"file": (f"{n}.png", png_bytes(textured(n + 20)), "image/png")}).json()
+        assert up["status"] == "ok"
+
+    proj = client.get(f"/api/mv/project/{slug}").json()["project"]
+    proj.update(
+        render_fps=30,
+        motion_enabled=True, motion_mode="sequence", motion_amount="strong",
+        transition_mode="fixed", transition_style="fade",
+        karaoke_enabled=True, spectrum_enabled=True,
+    )
+    assert client.post("/api/mv/project/save", json=proj).json()["status"] == "ok"
+
+    # Single-process reference
+    monkeypatch.setenv("SIGN2MV_ENCODE_CHUNKS", "1")
+    out1 = core.execute_mv_render_pipeline(core.load_project_dict(slug))
+    assert out1["status"] == "ok"
+    dur1 = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out1["output_mv"]],
+                                capture_output=True, text=True, check=True).stdout)
+
+    # 3-way parallel chunked encode + lossless mux
+    monkeypatch.setenv("SIGN2MV_ENCODE_CHUNKS", "3")
+    p3 = core.load_project_dict(slug)
+    out3 = core.execute_mv_render_pipeline(p3)
+    assert out3["status"] == "ok"
+    assert not (pdir / "frames" / "_chunks").exists()
+    dur3 = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out3["output_mv"]],
+                                capture_output=True, text=True, check=True).stdout)
+    assert abs(dur1 - dur3) < 0.08, (dur1, dur3)
+
+    # Verify continuous smooth change across the first chunk boundary (no jump/flash frame)
+    bnds = core.frame_bounds([max(0.1, s["end"] - s["start"]) for s in p3["timeline"]], 0.40, 30)
+    splits = core.plan_chunk_splits(bnds, 3)
+    edge_sec = bnds[splits[0][1] - 1][2] / 30.0
+    fr = _frames(out3["output_mv"], max(0.2, edge_sec - 0.25), edge_sec + 0.25)
+    assert len(fr) >= 8
+    diffs = [np.abs(a - b).mean() for a, b in zip(fr, fr[1:])]
+    assert max(diffs) < 25.0, diffs
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="no ffmpeg")
+def test_incremental_segment_cache_reuses_unchanged_segments(client, root, monkeypatch):
+    """Segment-level incremental render cache:
+    1) Cold render writes all segment MP4s into frames/seg_cache/
+    2) Unchanged re-render reuses 100% of cached segments
+    3) Replacing 1 photo only re-encodes the dirty segment(s), reuses the rest, updates the output video,
+       and prunes stale cached segment files."""
+    from pathlib import Path
+    # Helper checks
+    b60 = core.frame_bounds([4.0] * 15, 0.40, 60, transitions=True)
+    segs60 = core.plan_cache_segments(b60, 60, target_sec=10.0)
+    assert len(segs60) >= 5 and segs60[0][0] == 0 and segs60[-1][1] == 15
+    assert sum(b60[b - 1][2] - b60[a][0] for a, b in segs60) == b60[-1][2]
+    assert core.should_use_seg_cache(15, b60[-1][2], 60, lyric_video=False) is True
+    assert core.should_use_seg_cache(15, b60[-1][2], 60, lyric_video=True) is False
+
+    font_candidates = [
+        *sorted(Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc")),
+        Path(r"C:\Windows\Fonts\msjh.ttc"),
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+    ]
+    cjk_font = next((p for p in font_candidates if p.exists()), None)
+    if not cjk_font:
+        pytest.skip("no CJK font in this environment")
+    monkeypatch.setenv("SIGN2MV_MV_FONT", str(cjk_font))
+    core._font.cache_clear()
+    monkeypatch.setenv("SIGN2MV_FORCE_CPU", "1")
+    monkeypatch.setenv("SIGN2MV_RENDER_WORKERS", "4")
+    monkeypatch.setenv("SIGN2MV_SEG_CACHE", "1")
+
+    sid, slug, pdir = _aligned_project(client, root)
+    for n in range(1, 9):
+        up = client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(n)},
+                         files={"file": (f"{n}.png", png_bytes(textured(n + 50)), "image/png")}).json()
+        assert up["status"] == "ok"
+
+    proj = client.get(f"/api/mv/project/{slug}").json()["project"]
+    proj.update(
+        render_fps=30,
+        motion_enabled=True, motion_mode="random", motion_amount="strong",
+        transition_mode="fixed", transition_style="fade",
+        karaoke_enabled=True, spectrum_enabled=True,
+    )
+    assert client.post("/api/mv/project/save", json=proj).json()["status"] == "ok"
+
+    seen = []
+    monkeypatch.setattr(core, "PROGRESS_HOOK", lambda active, task, pct, stage, detail="": seen.append((pct, stage, detail)))
+
+    # 1. Cold render -> populates seg_cache
+    out1 = core.execute_mv_render_pipeline(core.load_project_dict(slug))
+    assert out1["status"] == "ok" and out1["cache_total"] >= 2 and out1["cache_reused"] == 0
+    cache_dir = pdir / "frames" / "seg_cache"
+    assert len(list(cache_dir.glob("seg_*.mp4"))) == out1["cache_total"]
+
+    # 2. Unchanged re-render -> 100% cache hit
+    seen.clear()
+    out2 = core.execute_mv_render_pipeline(core.load_project_dict(slug))
+    assert out2["status"] == "ok" and out2["cache_reused"] == out2["cache_total"] == out1["cache_total"]
+    assert any("快取命中" in s for _, s, _ in seen)
+    assert any("沿用" in d for _, _, d in seen if d)
+
+    # 3. Replace ONLY scene 1 photo -> only dirty segment re-encodes, rest reused, stale segment pruned
+    bright = Image.new("RGB", (W, H), (255, 220, 40))
+    up_swap = client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": "1"},
+                          files={"file": ("bright.png", png_bytes(bright), "image/png")}).json()
+    assert up_swap["status"] == "ok"
+    seen.clear()
+    # api_mv endpoints call core.configure(), which resets core.PROGRESS_HOOK
+    monkeypatch.setattr(core, "PROGRESS_HOOK", lambda active, task, pct, stage, detail="": seen.append((pct, stage, detail)))
+    out3 = core.execute_mv_render_pipeline(core.load_project_dict(slug))
+    assert out3["status"] == "ok"
+    assert 0 < out3["cache_reused"] < out3["cache_total"], out3
+    assert any("局部增量編碼" in s for _, s, _ in seen), seen
+    assert any("沿用" in d for _, _, d in seen if d), seen
+    assert len(list(cache_dir.glob("seg_*.mp4"))) == out3["cache_total"]
+
+    dur3 = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out3["output_mv"]],
+                                capture_output=True, text=True, check=True).stdout)
+    assert abs(dur3 - 24.0) < 0.3
+
+    # Verify new bright yellow photo actually rendered into line 1 frame in output MP4
+    p3 = core.load_project_dict(slug)
+    line1 = next(s for s in p3["timeline"] if int(s.get("scene", 0)) == 1 and s.get("type") == "lyric")
+    t_mid = (float(line1["start"]) + float(line1["end"])) * 0.5
+    fr = _frames(out3["output_mv"], t_mid, t_mid + 0.1)
+    assert fr and fr[0][300:700, 300:1600, 0].mean() > 210 and fr[0][300:700, 300:1600, 2].mean() < 80
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="no ffmpeg")
+def test_chunked_encode_cancel_kills_all_procs(client, root, monkeypatch):
+    """_MultiProcHandle kills both active and late-registered chunk ffmpeg processes, and cancelling
+    during multi-process Stage 3 stops immediately with RenderCancelled and no partial output MP4."""
+    from pathlib import Path
+    import threading as th
+    import time as tm
+
+    class _DummyProc:
+        def __init__(self):
+            self.killed = False
+
+        def kill(self):
+            self.killed = True
+
+    h = core._MultiProcHandle()
+    p1, p2, p_late = _DummyProc(), _DummyProc(), _DummyProc()
+    h.add(p1)
+    h.add(p2)
+    h.kill()
+    h.add(p_late)
+    assert p1.killed and p2.killed and p_late.killed
+
+    cjk_font = next((p for p in (
+        *sorted(Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc")),
+        Path(r"C:\Windows\Fonts\msjh.ttc"),
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+    ) if p.exists()), None)
+    if not cjk_font:
+        pytest.skip("no CJK font in this environment")
+    monkeypatch.setenv("SIGN2MV_MV_FONT", str(cjk_font))
+    core._font.cache_clear()
+    monkeypatch.setenv("SIGN2MV_FORCE_CPU", "1")
+    monkeypatch.setenv("SIGN2MV_ENCODE_CHUNKS", "3")
+    monkeypatch.setenv("SIGN2MV_SEG_CACHE", "0")
+
+    sid, slug, pdir = _aligned_project(client, root)
+    for n in (1, 2, 3):
+        assert client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(n)},
+                           files={"file": (f"{n}.png", png_bytes(textured(n + 20)), "image/png")}).json()["status"] == "ok"
+    proj = client.get(f"/api/mv/project/{slug}").json()["project"]
+    proj.update(render_fps=30, motion_enabled=True, motion_mode="fixed", motion_style="zoomin", motion_amount="strong")
+    assert client.post("/api/mv/project/save", json=proj).json()["status"] == "ok"
+
+    started = th.Event()
+    active_handles = []
+
+    def hook(active, task, pct, stage, detail=""):
+        if "[階段 3/4]" in stage and str(detail).startswith("已編碼"):
+            active_handles.append(core.ACTIVE_RENDER_PROC)
+            started.set()
+
+    monkeypatch.setattr(core, "PROGRESS_HOOK", hook)
+    res = {}
+
+    def run():
+        try:
+            res["out"] = core.execute_mv_render_pipeline(core.load_project_dict(slug))
+        except Exception as exc:  # noqa: BLE001
+            res["err"] = exc
+
+    t = th.Thread(target=run)
+    t.start()
+    assert started.wait(120)
+    t0 = tm.time()
+    proc_handle = core.ACTIVE_RENDER_PROC
+    core.CANCEL_REQUESTED = True
+    if proc_handle is not None:
+        proc_handle.kill()
+    t.join(30)
+    core.CANCEL_REQUESTED = False
+    assert not t.is_alive() and tm.time() - t0 < 10
+    assert isinstance(res.get("err"), core.RenderCancelled) and "out" not in res
+    assert any(isinstance(x, core._MultiProcHandle) for x in active_handles)
+    assert not (pdir / "output" / "t_MV.mp4").exists()
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="no ffmpeg")
+def test_chunked_encode_failure_falls_back_to_same_encoder(client, root, monkeypatch):
+    """If parallel chunked encoding fails (e.g., GPU simultaneous NVENC session cap), _execute_mv_render_pipeline
+    retries the SAME encoder cleanly in single-process mode and completes at 100%."""
+    from pathlib import Path
+    cjk_font = next((p for p in (
+        *sorted(Path("/usr/share/fonts/opentype/noto").glob("NotoSansCJK-Regular.ttc")),
+        Path(r"C:\Windows\Fonts\msjh.ttc"),
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+    ) if p.exists()), None)
+    if not cjk_font:
+        pytest.skip("no CJK font in this environment")
+    monkeypatch.setenv("SIGN2MV_MV_FONT", str(cjk_font))
+    core._font.cache_clear()
+    monkeypatch.setenv("SIGN2MV_FORCE_CPU", "1")
+    monkeypatch.setenv("SIGN2MV_ENCODE_CHUNKS", "2")
+    monkeypatch.setenv("SIGN2MV_SEG_CACHE", "1")
+
+    sid, slug, pdir = _aligned_project(client, root)
+    for n in (1, 2):
+        assert client.post("/api/mv/upload_scene", data={"slug": slug, "scene_id": str(n)},
+                           files={"file": (f"{n}.png", png_bytes(textured(n + 30)), "image/png")}).json()["status"] == "ok"
+    proj = client.get(f"/api/mv/project/{slug}").json()["project"]
+    proj.update(render_fps=30, motion_enabled=False, karaoke_enabled=True, spectrum_enabled=True)
+    assert client.post("/api/mv/project/save", json=proj).json()["status"] == "ok"
+
+    chunk_calls = []
+
+    def fail_chunked(*args, **kwargs):
+        chunk_calls.append(kwargs.get("cache_dir"))
+        return False, "OpenEncodeSessionEx failed: incompatible / out of sessions", 0, 2
+
+    monkeypatch.setattr(core, "_encode_chunked", fail_chunked)
+    seen = []
+    monkeypatch.setattr(core, "PROGRESS_HOOK", lambda active, task, pct, stage, detail="": seen.append((pct, stage, detail)))
+    out = core.execute_mv_render_pipeline(core.load_project_dict(slug))
+    assert out["status"] == "ok" and out["encoder"] == "libx264"
+    assert len(chunk_calls) == 1
+    assert out["cache_reused"] == 0 and out["cache_total"] == 0
+    assert seen and seen[-1][0] == 100
+    assert not any("編碼失敗，改用" in s for _, s, _ in seen)
+
+
+

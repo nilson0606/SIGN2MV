@@ -573,17 +573,59 @@ def song_seed(key: str) -> int:
     return zlib.crc32(str(key).encode("utf-8")) % 2000000000 + 1
 
 
+GEMINI_VARIANTS = {
+    "gemini": "modern",
+    "gemini_ancient": "ancient",
+    "gemini_cute": "cute",
+    "gemini_scifi": "scifi",
+}
+GEMINI_SVG_VARIANTS = {
+    "gemini_svg_modern": "svg_modern",
+    "gemini_svg_ancient": "svg_ancient",
+    "gemini_svg_cute": "svg_cute",
+    "gemini_svg_scifi": "svg_scifi",
+}
+# Backward-compatible aliases for earlier v2 style keys if saved in an existing project's cards.json
+GEMINI_ALIASES = {
+    "gemini_geo": "modern",
+    "gemini_mist": "ancient",
+    "gemini_line": "scifi",
+}
+GEMINI_ALL_STYLES = {**GEMINI_VARIANTS, **GEMINI_SVG_VARIANTS, **GEMINI_ALIASES}
+STYLES = ("simple",) + tuple(GEMINI_ALL_STYLES.keys())
+
+
+def svg_status() -> Dict[str, Any]:
+    """Whether resvg_py is available for the four 極簡_SVG picture-card engines."""
+    try:
+        from . import card_gemini_svg
+        ok = card_gemini_svg.svg_available()
+        return {"available": ok, "reason": "" if ok else card_gemini_svg.SVG_MISSING_REASON}
+    except Exception as e:  # noqa: BLE001
+        return {"available": False, "reason": f"無法載入極簡_SVG 畫風（請重新執行 install.bat）：{e}"}
+
+
 def valid_card(name: object) -> bool:
     """A scene of the first cards, or a card put together from parts (cardworld)."""
     return isinstance(name, str) and (name in SCENES or cardworld.parse(name) is not None)
 
 
-def draw(name: str, look: int = 0, tone: str = "fresh", seed: int = 0, world: object = None) -> Image.Image:
-    """The card as a 1920x1080 picture. The same name, look, tone, seed and world always give the same
-    picture. A name from cardworld.plan() is drawn in the song's world; a scene name is one of the first
-    cards (seed: the song's, song_style; 0 draws the plain look)."""
+def draw(name: str, look: int = 0, tone: str = "fresh", seed: int = 0, world: object = None,
+         style: str = "simple") -> Image.Image:
+    """The card as a 1920x1080 picture. The same name, look, tone, seed, world and style always give the same
+    picture. style='simple' draws Claude's cardworld/comic look; style in GEMINI_VARIANTS draws one of Gemini's
+    four independent original styles (modern/ancient/cute/scifi) with facial features. A name from cardworld.plan()
+    is drawn in the song's world; a scene name is one of the first cards (seed: the song's, song_style; 0 draws the
+    plain look)."""
     if tone not in TONES:
         raise KeyError(tone)
+    if style not in STYLES:
+        raise KeyError(style)
+    if style in GEMINI_ALL_STYLES:
+        if not valid_card(name):
+            raise KeyError(name)
+        from . import card_gemini
+        return _tone(card_gemini.draw(name, world, int(seed or 0), variant=GEMINI_ALL_STYLES[style]), tone)  # type: ignore[arg-type]
     if cardworld.parse(name):
         return _tone(cardworld.draw(name, world, int(seed or 0)), tone)   # type: ignore[arg-type]
     if name not in SCENES:

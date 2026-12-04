@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -52,7 +53,21 @@ LIBRARY_ROOT: Path = Path(".")
 BRAND: Dict[str, str] = {"singer": "", "studio": "", "lang": "zh"}
 PROGRESS_HOOK: Callable[[bool, str, int, str, str], None] = lambda *a: None
 CANCEL_REQUESTED = False
-ACTIVE_RENDER_PROC: Optional[subprocess.Popen] = None
+ACTIVE_RENDER_PROC: Optional[Any] = None
+_CACHE_LOCK = threading.Lock()
+_VIGNETTE_LAYER: Optional[Image.Image] = None
+
+
+def _render_workers() -> int:
+    """Thread count for Stage 1/2 CPU frame & transition generation (safe across low/high-core PCs)."""
+    raw = os.environ.get("SIGN2MV_RENDER_WORKERS", "").strip()
+    if raw:
+        try:
+            return max(1, min(16, int(raw)))
+        except ValueError:
+            pass
+    cpus = os.cpu_count() or 2
+    return max(1, min(cpus // 2, 8))
 
 
 def configure(library_root: Any, singer: str = "", studio: str = "", lang: str = "zh",
@@ -186,6 +201,30 @@ def _font(bold: bool, size: int):
             except OSError:
                 continue
     return ImageFont.load_default(size=size)
+
+
+def default_title_spaced(title: str) -> str:
+    """Space out short pure-CJK titles for the intro/outro card; keep English/long titles natural."""
+    t = str(title or "").strip()
+    if t and not re.search(r"[A-Za-z]", t) and len(t) <= 8:
+        return "  ".join(list(t))
+    return t
+
+
+def _fit_font(draw: ImageDraw.ImageDraw, text: str, bold: bool, max_size: int, max_width: int, min_size: int = 18):
+    """Return (font, bbox) scaled down to fit within max_width without clipping."""
+    f = _font(bold, max_size)
+    bbox = draw.textbbox((0, 0), text, font=f)
+    tw = bbox[2] - bbox[0]
+    if not text or tw <= max_width:
+        return f, bbox
+    sz = max(min_size, min(max_size - 2, int(max_size * max_width / max(1, tw))))
+    while True:
+        f = _font(bold, sz)
+        bbox = draw.textbbox((0, 0), text, font=f)
+        if (bbox[2] - bbox[0]) <= max_width or sz <= min_size:
+            return f, bbox
+        sz = max(min_size, sz - 2)
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +705,12 @@ def render_background(proj: Dict[str, Any], seg: Dict[str, Any], bg_cache: Optio
         return bg_cache[ck]
     if img_path and os.path.exists(img_path):
         with Image.open(img_path) as raw_im:
-            bg = raw_im.convert("RGB").resize((FRAME_W, FRAME_H), Image.Resampling.LANCZOS)
+            if raw_im.mode == "RGB" and raw_im.size == (FRAME_W, FRAME_H):
+                bg = raw_im.copy()
+            elif raw_im.size == (FRAME_W, FRAME_H):
+                bg = raw_im.convert("RGB")
+            else:
+                bg = raw_im.convert("RGB").resize((FRAME_W, FRAME_H), Image.Resampling.LANCZOS)
     else:
         bg = create_fallback_scene_image(FRAME_W, FRAME_H, sc_id, proj.get("title", ""), str(seg.get("text", "")))
     if bg_cache is not None:
@@ -678,24 +722,31 @@ def _layer() -> Image.Image:
     return Image.new("RGBA", (FRAME_W, FRAME_H), (0, 0, 0, 0))
 
 
+def _vignette_layer() -> Image.Image:
+    """Static top & bottom dark gradient overlay (cached once; bit-identical to redrawing per frame)."""
+    global _VIGNETTE_LAYER
+    with _CACHE_LOCK:
+        if _VIGNETTE_LAYER is None:
+            grad = _layer()
+            d_ol = ImageDraw.Draw(grad)
+            for y in range(220):
+                a = int(140 * (1.0 - y / 220.0))
+                d_ol.line([(0, y), (FRAME_W, y)], fill=(8, 12, 22, a))
+            for y in range(FRAME_H - 260, FRAME_H):
+                ratio = (y - (FRAME_H - 260)) / 260.0
+                a = int(170 * ratio)
+                d_ol.line([(0, y), (FRAME_W, y)], fill=(6, 10, 20, a))
+            _VIGNETTE_LAYER = grad
+        return _VIGNETTE_LAYER
+
+
 def render_overlay_rgba(proj: Dict[str, Any], seg: Dict[str, Any]) -> Image.Image:
     """這一段的文字層（透明底 RGBA）：上下漸層暗角、歌名＋徽章、作詞作曲、前奏／片尾卡、底部金框字幕。
     樣式與原本 render_single_styled_frame 相同，只是畫在透明層上。"""
     w, h = FRAME_W, FRAME_H
     text = str(seg.get("text", ""))
     seg_type = str(seg.get("type", "lyric"))
-    ov = _layer()
-
-    grad = _layer()
-    d_ol = ImageDraw.Draw(grad)
-    for y in range(220):
-        a = int(140 * (1.0 - y / 220.0))
-        d_ol.line([(0, y), (w, y)], fill=(8, 12, 22, a))
-    for y in range(h - 260, h):
-        ratio = (y - (h - 260)) / 260.0
-        a = int(170 * ratio)
-        d_ol.line([(0, y), (w, y)], fill=(6, 10, 20, a))
-    ov = Image.alpha_composite(ov, grad)
+    ov = _vignette_layer().copy()
 
     font_title_hero = _font(True, 84)
     font_title = _font(True, 60)
@@ -731,31 +782,45 @@ def render_overlay_rgba(proj: Dict[str, Any], seg: Dict[str, Any]) -> Image.Imag
     draw.text((92, 164), credits_line(proj, orig_singer, cover_singer, studio_name), font=font_credits, fill=(225, 235, 248, 255))
     ov = Image.alpha_composite(ov, head)
 
-    t_hero = sanitize_no_ai(proj.get("title_spaced") or "  ".join(list(title_str)), title_str)
+    t_hero = sanitize_no_ai(proj.get("title_spaced") or default_title_spaced(title_str), title_str)
     if seg_type in ("intro", "outro") and seg.get("display", "card") != "photo_text":
-        card_w, card_h = 980, 380
+        c_text1 = f"{L(proj, 'lyricist')}{lyricist}        {L(proj, 'composer')}{composer}"
+        c_text2 = card_singers_line(proj, orig_singer, cover_singer)
+        if seg_type == "intro":
+            c_text3 = sanitize_no_ai(proj.get("intro_desc", default_intro(credit_lang(proj))), default_intro(credit_lang(proj)))
+        else:
+            c_text3 = sanitize_no_ai(proj.get("outro_desc", default_outro(proj)), default_outro(proj))
+
+        ctext = _layer()
+        draw = ImageDraw.Draw(ctext)
+        nat_specs = (
+            (t_hero, font_title_hero),
+            (c_text1, font_card_desc),
+            (c_text2, font_card_sub),
+            (c_text3, font_card_desc),
+        )
+        nat_w = max(((bb[2] - bb[0]) for txt, fnt in nat_specs for bb in (draw.textbbox((0, 0), txt, font=fnt),)), default=0)
+        pad_x = 64
+        card_w = max(980, min(1520, int(nat_w) + pad_x * 2))
+        card_h = 380
+        inner_w = card_w - pad_x * 2
         cx = (w - card_w) // 2
         cy = (h - card_h) // 2 - 30
         card = _layer()
         d_card = ImageDraw.Draw(card)
         d_card.rounded_rectangle([cx, cy, cx + card_w, cy + card_h], radius=24, fill=(12, 16, 28, 220), outline=(245, 215, 135, 240), width=3)
         ov = Image.alpha_composite(ov, card)
-        ctext = _layer()
-        draw = ImageDraw.Draw(ctext)
-        bbox_h = draw.textbbox((0, 0), t_hero, font=font_title_hero)
-        draw.text(((w - (bbox_h[2] - bbox_h[0])) // 2, cy + 30), t_hero, font=font_title_hero, fill=(255, 248, 225, 255))
-        c_text1 = f"{L(proj, 'lyricist')}{lyricist}        {L(proj, 'composer')}{composer}"
-        bbox_c1 = draw.textbbox((0, 0), c_text1, font=font_card_desc)
-        draw.text(((w - (bbox_c1[2] - bbox_c1[0])) // 2, cy + 140), c_text1, font=font_card_desc, fill=(225, 220, 205, 255))
-        c_text2 = card_singers_line(proj, orig_singer, cover_singer)
-        bbox_c2 = draw.textbbox((0, 0), c_text2, font=font_card_sub)
-        draw.text(((w - (bbox_c2[2] - bbox_c2[0])) // 2, cy + 195), c_text2, font=font_card_sub, fill=(255, 215, 120, 255))
-        if seg_type == "intro":
-            c_text3 = sanitize_no_ai(proj.get("intro_desc", default_intro(credit_lang(proj))), default_intro(credit_lang(proj)))
-        else:
-            c_text3 = sanitize_no_ai(proj.get("outro_desc", default_outro(proj)), default_outro(proj))
-        bbox_c3 = draw.textbbox((0, 0), c_text3, font=font_card_desc)
-        draw.text(((w - (bbox_c3[2] - bbox_c3[0])) // 2, cy + 275), c_text3, font=font_card_desc, fill=(185, 215, 240, 255))
+
+        f_hero, bbox_h = _fit_font(draw, t_hero, True, 84, inner_w, min_size=34)
+        f_c1, bbox_c1 = _fit_font(draw, c_text1, False, 26, inner_w, min_size=18)
+        f_c2, bbox_c2 = _fit_font(draw, c_text2, True, 38, inner_w, min_size=22)
+        f_c3, bbox_c3 = _fit_font(draw, c_text3, False, 26, inner_w, min_size=18)
+
+        hero_y = cy + 30 + max(0, (86 - (bbox_h[3] - bbox_h[1])) // 2)
+        draw.text(((w - (bbox_h[2] - bbox_h[0])) // 2 - bbox_h[0], hero_y), t_hero, font=f_hero, fill=(255, 248, 225, 255))
+        draw.text(((w - (bbox_c1[2] - bbox_c1[0])) // 2 - bbox_c1[0], cy + 140), c_text1, font=f_c1, fill=(225, 220, 205, 255))
+        draw.text(((w - (bbox_c2[2] - bbox_c2[0])) // 2 - bbox_c2[0], cy + 195), c_text2, font=f_c2, fill=(255, 215, 120, 255))
+        draw.text(((w - (bbox_c3[2] - bbox_c3[0])) // 2 - bbox_c3[0], cy + 275), c_text3, font=f_c3, fill=(185, 215, 240, 255))
         ov = Image.alpha_composite(ov, ctext)
 
     if text.strip():
@@ -890,13 +955,14 @@ _GRID_CACHE: Dict[Any, Any] = {}
 
 def _grids(h: int, w: int):
     key = (h, w)
-    if key not in _GRID_CACHE:
-        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        cx, cy = w / 2.0, h / 2.0
-        dist = np.hypot(xx + 0.5 - cx, yy + 0.5 - cy)
-        theta = (np.arctan2(xx + 0.5 - cx, -(yy + 0.5 - cy)) % (2 * np.pi)) / (2 * np.pi)
-        _GRID_CACHE[key] = (xx, yy, dist, theta)
-    return _GRID_CACHE[key]
+    with _CACHE_LOCK:
+        if key not in _GRID_CACHE:
+            yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+            cx, cy = w / 2.0, h / 2.0
+            dist = np.hypot(xx + 0.5 - cx, yy + 0.5 - cy)
+            theta = (np.arctan2(xx + 0.5 - cx, -(yy + 0.5 - cy)) % (2 * np.pi)) / (2 * np.pi)
+            _GRID_CACHE[key] = (xx, yy, dist, theta)
+        return _GRID_CACHE[key]
 
 
 def apply_bg_transition(style: str, A: np.ndarray, B: np.ndarray, s: float) -> np.ndarray:
@@ -969,21 +1035,32 @@ def apply_bg_transition(style: str, A: np.ndarray, B: np.ndarray, s: float) -> n
     return np.where(m[..., None], B, A)
 
 
+def _premul_overlay(ov: Image.Image) -> Tuple[np.ndarray, np.ndarray]:
+    """Precompute float32 premultiplied RGB and alpha arrays once per overlay across a transition."""
+    arr = np.asarray(ov, dtype=np.float32)
+    alpha = arr[..., 3:4] / 255.0
+    return arr[..., :3] * alpha, alpha
+
+
+def _compose_transition_fast(style: str, bgA_arr: np.ndarray, bgB_arr: Optional[np.ndarray],
+                             premA: np.ndarray, aA: np.ndarray, premB: np.ndarray, aB: np.ndarray,
+                             s: float, same_photo: bool) -> Image.Image:
+    """Bit-identical accelerated version of compose_transition_frame using precomputed arrays."""
+    bg = bgA_arr if (same_photo or bgB_arr is None) else apply_bg_transition(style, bgA_arr, bgB_arr, s)
+    prem = premA * (1.0 - s) + premB * s
+    alpha = aA * (1.0 - s) + aB * s
+    out = bg * (1.0 - alpha) + prem
+    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
+
+
 def compose_transition_frame(style: str, bgA: Image.Image, bgB: Image.Image, ovA: Image.Image, ovB: Image.Image,
                              s: float, same_photo: bool) -> Image.Image:
     """轉場中的一格：照片依樣式轉場（同一張照片就不轉），文字層用淡入淡出（premultiplied 混合，標題不會閃）"""
     A = np.asarray(bgA, dtype=np.float32)
-    if same_photo:
-        bg = A
-    else:
-        bg = apply_bg_transition(style, A, np.asarray(bgB, dtype=np.float32), s)
-    oa = np.asarray(ovA, dtype=np.float32)
-    ob = np.asarray(ovB, dtype=np.float32)
-    aa, ab = oa[..., 3:4] / 255.0, ob[..., 3:4] / 255.0
-    prem = oa[..., :3] * aa * (1 - s) + ob[..., :3] * ab * s
-    alpha = aa * (1 - s) + ab * s
-    out = bg * (1 - alpha) + prem
-    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
+    B = None if same_photo else np.asarray(bgB, dtype=np.float32)
+    premA, aA = _premul_overlay(ovA)
+    premB, aB = _premul_overlay(ovB)
+    return _compose_transition_fast(style, A, B, premA, aA, premB, aB, s, same_photo)
 
 
 
@@ -1030,14 +1107,19 @@ def encoder_args(args: List[str], height: int, fps: int) -> List[str]:
 
 
 def ffmpeg_major() -> int:
-    """Major version of the ffmpeg in use (99 when it cannot be told, e.g. a build from the master branch)."""
+    """Major version of the ffmpeg in use (handles release numbers and YYYY-MM-DD git builds cleanly)."""
     if FFMPEG not in _FFMPEG_MAJOR:
         major = 99
         try:
             out = subprocess.run([FFMPEG, "-hide_banner", "-version"], capture_output=True, text=True, timeout=30,
                                  creationflags=NO_WINDOW).stdout
             m = re.search(r"version\s+n?(\d+)\.", out or "")
-            major = int(m.group(1)) if m else 99
+            if m:
+                major = int(m.group(1))
+            else:
+                ym = re.search(r"version\s+(20\d\d)-", out or "")
+                if ym:
+                    major = 6 if int(ym.group(1)) <= 2023 else 7
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
         _FFMPEG_MAJOR[FFMPEG] = major
@@ -1107,19 +1189,17 @@ def _motion_streams(proj: Dict[str, Any], timeline: List[Dict[str, Any]], base_f
                     amt: float, eased: bool, plan: List[str], trans_duration: float, trans_steps: int, frames_dir: str,
                     old_sigs: Dict[str, Any], new_sigs: Dict[str, Any], concat_lines: List[str],
                     bg_cache: Dict[Any, Image.Image], overlay: Callable[[int], Image.Image],
-                    gold_at: Optional[Callable[[int], int]], fps: int = 60) -> Tuple[str, List[Tuple[int, int, Any]]]:
+                    gold_at: Optional[Callable[[int], int]], fps: int = 60,
+                    line_slices: Optional[Dict[str, Any]] = None) -> Tuple[str, List[Tuple[int, int, Any]]]:
     """The two streams of an MV whose photos move.
     concat_lines gets the photo stream: each line's photo alone for its hold (ffmpeg moves it), then the
     transition frames drawn here (photos at their pose, text fading as always). The text stream (a concat
     file, returned) has each line's text layer for its hold and nothing during the transitions. Every piece
     starts on a whole frame (found from the times, so nothing drifts), and the pieces (first
     frame, end frame, window line or None) are returned for motion.photo_chain.
-    Every file in the two lists says "option framerate 60": without it the concat input keeps the picture
-    reader's 1/25 s time base, every start is rounded to 40 ms and a picture shown for one frame is lost.
-    [SIGN2MV 2026-11-28] fps: the render's frame rate (60 or 30); the frames above are frames at that rate.
-    [SIGN2MV 2026-11-29] the lines' frames come from frame_bounds (the gold text strip uses the same), and a
-    transition draws one picture per frame it covers; gold_at(i): how many characters of line i are gold when
-    its transition starts."""
+    [SIGN2MV 2026-12-03] Transition frames inside each pair are rendered in parallel across worker threads
+    with precomputed premultiplied overlays, and per-line slices are recorded into `line_slices` for chunked
+    encoding."""
     FPS = int(fps)
     RATE = rate_line(FPS)
     last = len(base_frames) - 1
@@ -1139,60 +1219,90 @@ def _motion_streams(proj: Dict[str, Any], timeline: List[Dict[str, Any]], base_f
     empty = os.path.join(frames_dir, "m_empty.png")
     if not os.path.exists(empty):
         _layer().save(empty)
+    _grids(FRAME_H, FRAME_W)
     pieces: List[Tuple[int, int, Any]] = []
     text_lines: List[str] = []
+    line_photo: List[List[Tuple[str, int]]] = [[] for _ in base_frames]
+    line_text: List[List[Tuple[str, int]]] = [[] for _ in base_frames]
+    line_pieces: List[List[Tuple[int, int, Any]]] = [[] for _ in base_frames]
     n_pairs = max(1, last)
-    for idx in range(len(base_frames)):
-        _check_cancel()
-        fhs, fhe, fte = bounds[idx]
-        r = run_of[idx]
-        if fhe > fhs:
-            spec = None
-            if mplan[r][0] != "none":
-                spec = (mplan[r][0], mplan[r][1], spans[r][0], max(1, spans[r][1] - spans[r][0] - 1))
-            pieces.append((fhs, fhe, spec))
-            concat_lines.append(f"file '{base_frames[idx][0]}'\n{RATE}duration {(fhe - fhs) / FPS:.6f}\n")
-            text_lines.append(f"file '{text_paths[idx]}'\n{RATE}duration {(fhe - fhs) / FPS:.6f}\n")
-        if idx == last or fte <= fhe:
-            continue
-        style = plan[idx]
-        rb = run_of[idx + 1]
-        same = rb == r
-        update_progress(True, "render", 30 + int((idx + 1) / n_pairs * 35),
-                        f"✨ [階段 2/4] 正在生成 {trans_duration:.2f}s 轉場（{dict(TRANSITION_STYLES).get(style, style)}），照片跟著運鏡 ({idx + 1}/{n_pairs} 組)", "")
-        n_tr = fte - fhe
-        pieces.append((fhe, fte, None))
-        text_lines.append(f"file '{empty}'\n{RATE}duration {n_tr / FPS:.6f}\n")
-        steps = [(k, fhe + k - 1, fhe + k) for k in range(1, n_tr + 1)]       # one picture per frame
-        gold_end = gold_at(idx) if gold_at else 0
-        # (frames counted from where each photo appears: editing an earlier line does not draw these again)
-        sig = "|".join([str(base_frames[idx][6]), str(base_frames[idx + 1][6]), style, f"{trans_duration:.3f}", str(trans_steps),
-                        str(int(same)), f"{amt}", f"e{int(eased)}", repr(mplan[r]), repr(mplan[rb]), f"{n_tr}", f"k{gold_end}",
-                        f"{fhe - spans[r][0]},{spans[r][1] - spans[r][0]},{fhe - spans[rb][0]},{spans[rb][1] - spans[rb][0]}"])
-        key = f"mtrans_{idx:03d}"
-        new_sigs[key] = sig
-        paths = [os.path.join(frames_dir, f"mtrans_{idx:03d}_{k:02d}.png") for k, _, _ in steps]
-        if not (old_sigs.get(key) == sig and all(os.path.exists(p) for p in paths)):
-            bgA = render_background(proj, timeline[idx], bg_cache)
-            bgB = render_background(proj, timeline[idx + 1], bg_cache)
-            ovA, ovB = overlay(idx), overlay(idx + 1)
-            if gold_end:
-                ovA = ovA.copy()
-                ovA.alpha_composite(render_karaoke_strip(str(timeline[idx].get("text", "")), str(timeline[idx].get("type", "lyric")), gold_end), (0, KARAOKE_STRIP_Y))
+    workers = _render_workers()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for idx in range(len(base_frames)):
+            _check_cancel()
+            fhs, fhe, fte = bounds[idx]
+            r = run_of[idx]
+            if fhe > fhs:
+                spec = None
+                if mplan[r][0] != "none":
+                    spec = (mplan[r][0], mplan[r][1], spans[r][0], max(1, spans[r][1] - spans[r][0] - 1))
+                pieces.append((fhs, fhe, spec))
+                line_pieces[idx].append((fhs, fhe, spec))
+                concat_lines.append(f"file '{base_frames[idx][0]}'\n{RATE}duration {(fhe - fhs) / FPS:.6f}\n")
+                text_lines.append(f"file '{text_paths[idx]}'\n{RATE}duration {(fhe - fhs) / FPS:.6f}\n")
+                line_photo[idx].append((base_frames[idx][0], fhe - fhs))
+                line_text[idx].append((text_paths[idx], fhe - fhs))
+            if idx == last or fte <= fhe:
+                continue
+            style = plan[idx]
+            rb = run_of[idx + 1]
+            same = rb == r
+            update_progress(True, "render", 30 + int((idx + 1) / n_pairs * 35),
+                            f"✨ [階段 2/4] 正在生成 {trans_duration:.2f}s 轉場（{dict(TRANSITION_STYLES).get(style, style)}），照片跟著運鏡 ({idx + 1}/{n_pairs} 組)", "")
+            n_tr = fte - fhe
+            pieces.append((fhe, fte, None))
+            line_pieces[idx].append((fhe, fte, None))
+            text_lines.append(f"file '{empty}'\n{RATE}duration {n_tr / FPS:.6f}\n")
+            line_text[idx].append((empty, n_tr))
+            steps = [(k, fhe + k - 1, fhe + k) for k in range(1, n_tr + 1)]       # one picture per frame
+            gold_end = gold_at(idx) if gold_at else 0
+            sig = "|".join([str(base_frames[idx][6]), str(base_frames[idx + 1][6]), style, f"{trans_duration:.3f}", str(trans_steps),
+                            str(int(same)), f"{amt}", f"e{int(eased)}", repr(mplan[r]), repr(mplan[rb]), f"{n_tr}", f"k{gold_end}",
+                            f"{fhe - spans[r][0]},{spans[r][1] - spans[r][0]},{fhe - spans[rb][0]},{spans[rb][1] - spans[rb][0]}"])
+            key = f"mtrans_{idx:03d}"
+            new_sigs[key] = sig
+            paths = [os.path.join(frames_dir, f"mtrans_{idx:03d}_{k:02d}.png") for k, _, _ in steps]
+            if not (old_sigs.get(key) == sig and all(os.path.exists(p) for p in paths)):
+                bgA = render_background(proj, timeline[idx], bg_cache)
+                bgB = render_background(proj, timeline[idx + 1], bg_cache)
+                ovA, ovB = overlay(idx), overlay(idx + 1)
+                if gold_end:
+                    ovA = ovA.copy()
+                    ovA.alpha_composite(render_karaoke_strip(str(timeline[idx].get("text", "")), str(timeline[idx].get("type", "lyric")), gold_end), (0, KARAOKE_STRIP_Y))
+                premA, aA = _premul_overlay(ovA)
+                premB, aB = _premul_overlay(ovB)
+
+                def _draw_step(item):
+                    (k, fa, fb), out_p = item
+                    mid = (fa + fb - 1) / 2.0
+                    sm = 0.5 - 0.5 * math.cos((k / float(n_tr)) * math.pi)
+                    wa = motion.warp(bgA, at(r, mid))
+                    A_arr = np.asarray(wa, dtype=np.float32)
+                    B_arr = None if same else np.asarray(motion.warp(bgB, at(rb, mid)), dtype=np.float32)
+                    _compose_transition_fast(style, A_arr, B_arr, premA, aA, premB, aB, sm, same).save(out_p, compress_level=1)
+
+                if workers == 1 or len(steps) <= 2:
+                    for item in zip(steps, paths):
+                        _check_cancel()
+                        _draw_step(item)
+                else:
+                    for fut in [pool.submit(_draw_step, item) for item in zip(steps, paths)]:
+                        _check_cancel()
+                        fut.result()
             for (k, fa, fb), p in zip(steps, paths):
-                if k % 4 == 0:
-                    _check_cancel()
-                mid = (fa + fb - 1) / 2.0
-                sm = 0.5 - 0.5 * math.cos((k / float(n_tr)) * math.pi)
-                wa = motion.warp(bgA, at(r, mid))
-                wb = wa if same else motion.warp(bgB, at(rb, mid))
-                compose_transition_frame(style, wa, wb, ovA, ovB, sm, same).save(p, compress_level=1)
-        for (k, fa, fb), p in zip(steps, paths):
-            concat_lines.append(f"file '{p}'\n{RATE}duration {(fb - fa) / FPS:.6f}\n")
+                concat_lines.append(f"file '{p}'\n{RATE}duration {(fb - fa) / FPS:.6f}\n")
+                line_photo[idx].append((p, fb - fa))
+
     text_lines.append(f"file '{text_paths[-1]}'\n{RATE}")
     text_concat = os.path.join(frames_dir, "motion_text_concat.txt")
     with open(text_concat, "w", encoding="utf-8") as f:
         f.writelines(text_lines)
+    if line_slices is not None:
+        line_slices["photo"] = line_photo
+        line_slices["text"] = line_text
+        line_slices["pieces"] = line_pieces
+        line_slices["empty_text"] = empty
     return text_concat, pieces
 
 # ==== normalize ====
@@ -1614,6 +1724,481 @@ def execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
         CANCEL_REQUESTED = False
 
 
+def plan_cache_segments(bounds: Sequence[Tuple[int, int, int]], fps: int, target_sec: float = 10.0) -> List[Tuple[int, int]]:
+    """Partition timeline lines `[0, len(bounds))` into ~`target_sec`-second contiguous slices aligned
+    on exact line & integer-frame boundaries for segment-level incremental caching."""
+    n = len(bounds)
+    if n <= 1:
+        return [(0, n)] if n > 0 else []
+    target_frames = max(int(fps), int(round(target_sec * fps)))
+    segs: List[Tuple[int, int]] = []
+    start = 0
+    for i in range(n):
+        seg_frames = bounds[i][2] - bounds[start][0]
+        if seg_frames >= target_frames and i + 1 < n:
+            segs.append((start, i + 1))
+            start = i + 1
+    segs.append((start, n))
+    # Merge a tiny trailing stub (< 35% of target) into the previous segment so we don't store slivers
+    if len(segs) >= 2:
+        last_s0, last_s1 = segs[-1]
+        if (bounds[last_s1 - 1][2] - bounds[last_s0][0]) < target_frames * 0.35:
+            prev_s0, _ = segs[-2]
+            segs[-2] = (prev_s0, last_s1)
+            segs.pop()
+    return segs
+
+
+def should_use_seg_cache(n_lines: int, total_frames: int, fps: int, lyric_video: bool) -> bool:
+    """Whether to retain per-segment MP4 cache (`frames/seg_cache/`) for sub-10s partial re-renders."""
+    if lyric_video or n_lines < 2:
+        return False
+    raw = os.environ.get("SIGN2MV_SEG_CACHE", "").strip().lower()
+    if raw in ("0", "false", "no", "off"):
+        return False
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    return n_lines >= 4 and total_frames >= int(fps) * 30
+
+
+def choose_encode_chunks(n_lines: int, total_frames: int, fps: int, motion_on: bool, enc_name: str) -> int:
+    """Choose how many parallel ffmpeg encoders to run for Stage 3 (1 = classic single-process path).
+    Honours SIGN2MV_ENCODE_CHUNKS if set; otherwise adapts safely to CPU cores, GPU encoder, motion, and length."""
+    if n_lines < 2:
+        return 1
+    raw = os.environ.get("SIGN2MV_ENCODE_CHUNKS", "").strip()
+    if raw:
+        try:
+            return max(1, min(8, int(raw), max(1, n_lines // 2)))
+        except ValueError:
+            pass
+    if n_lines < 6 or total_frames < int(fps) * 40:
+        return 1
+    if not motion_on and enc_name != "libx264":
+        return 1
+    cpus = os.cpu_count() or 2
+    if cpus <= 4:
+        return 1
+    if enc_name == "h264_nvenc":
+        return 4 if cpus >= 12 else (3 if cpus >= 8 else 2)
+    if enc_name in ("h264_amf", "h264_qsv"):
+        return 2
+    if enc_name == "libx264":
+        return 3 if cpus >= 12 else 2
+    return 1
+
+
+def plan_chunk_splits(bounds: Sequence[Tuple[int, int, int]], n_chunks: int) -> List[Tuple[int, int]]:
+    """Partition timeline lines `[0, len(bounds))` into `<= n_chunks` contiguous non-empty slices
+    balanced by total frame count so every split lands on an exact line & integer-frame boundary."""
+    n = len(bounds)
+    if n_chunks <= 1 or n < 2:
+        return [(0, n)] if n > 0 else []
+    k = min(n_chunks, max(1, n // 2))
+    if k <= 1:
+        return [(0, n)]
+    total = bounds[-1][2]
+    if total <= 0:
+        return [(0, n)]
+    splits: List[Tuple[int, int]] = []
+    start = 0
+    for c in range(1, k):
+        target = (total * c) / k
+        min_idx = start + 1
+        max_idx = n - (k - c)
+        best = min(range(min_idx, max_idx + 1), key=lambda i: abs(bounds[i - 1][2] - target))
+        splits.append((start, best))
+        start = best
+    splits.append((start, n))
+    return splits
+
+
+class _MultiProcHandle:
+    """Thread-safe handle wrapping parallel chunk ffmpeg subprocesses for instant cancellation."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._procs: List[subprocess.Popen] = []
+        self.killed = False
+
+    def add(self, proc: subprocess.Popen) -> None:
+        kill_now = False
+        with self._lock:
+            self._procs.append(proc)
+            kill_now = self.killed
+        if kill_now:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def kill(self) -> None:
+        with self._lock:
+            self.killed = True
+            procs = list(self._procs)
+        for p in procs:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+    def terminate(self) -> None:
+        self.kill()
+
+
+def _segment_cache_hash(
+    s0: int,
+    s1: int,
+    bounds: Sequence[Tuple[int, int, int]],
+    base_frames: Sequence[Tuple[Any, ...]],
+    line_photo: Sequence[Sequence[Tuple[str, int]]],
+    line_text: Optional[Sequence[Sequence[Tuple[str, int]]]],
+    line_pieces: Optional[Sequence[Sequence[Tuple[int, int, Any]]]],
+    line_kara: Optional[Sequence[Sequence[Tuple[str, int]]]],
+    new_sigs: Dict[str, Any],
+    spec_color: str,
+    local_specs: Sequence[Tuple[float, float]],
+    audio_file: str,
+    t0: float,
+    kara_on: bool,
+    motion_on: bool,
+    m_amt: float,
+    eased: bool,
+    enc_name: str,
+    codec_args: Sequence[str],
+    pix_fmt: str,
+    out_h: int,
+    FPS: int,
+) -> str:
+    """Content-addressed 20-char hash for one cached video segment (zero false hits on any edit)."""
+    F0 = bounds[s0][0]
+    F1 = bounds[s1 - 1][2]
+    tr_prefix = "mtrans_" if motion_on else "trans_"
+    parts: List[Any] = [
+        "segcache_v1", enc_name, list(codec_args), pix_fmt, out_h, FPS, F1 - F0,
+        bool(kara_on), bool(motion_on), round(float(m_amt), 6) if motion_on else 0, bool(eased) if motion_on else False,
+    ]
+    for li in range(s0, s1):
+        parts.append((
+            base_frames[li][6],
+            new_sigs.get(f"{tr_prefix}{li:03d}", ""),
+            [(os.path.basename(fp), nf) for fp, nf in line_photo[li]],
+        ))
+        if motion_on and line_text is not None and line_pieces is not None:
+            parts.append([(os.path.basename(fp), nf) for fp, nf in line_text[li]])
+            parts.append([
+                (f0 - F0, f1 - F0, None if sp is None else (sp[0], sp[1], sp[2] - F0, sp[3]))
+                for f0, f1, sp in line_pieces[li]
+            ])
+        if kara_on and line_kara is not None:
+            parts.append([(os.path.basename(fp), nf) for fp, nf in line_kara[li]])
+    if local_specs:
+        try:
+            ast = os.stat(audio_file)
+            au_meta: Any = (os.path.basename(audio_file), ast.st_size, int(ast.st_mtime), round(t0, 6))
+        except OSError:
+            au_meta = os.path.basename(audio_file)
+        parts.append((spec_color, [(round(a, 4), round(b, 4)) for a, b in local_specs], au_meta))
+    payload = json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:20]
+
+
+def _encode_chunked(
+    chunk_splits: List[Tuple[int, int]],
+    bounds: Sequence[Tuple[int, int, int]],
+    base_frames: Sequence[Tuple[Any, ...]],
+    line_photo: Sequence[Sequence[Tuple[str, int]]],
+    line_text: Optional[Sequence[Sequence[Tuple[str, int]]]],
+    line_pieces: Optional[Sequence[Sequence[Tuple[int, int, Any]]]],
+    line_kara: Optional[Sequence[Sequence[Tuple[str, int]]]],
+    new_sigs: Dict[str, Any],
+    kara_empty: str,
+    spec_ranges: List[Tuple[float, float]],
+    spec_color: str,
+    kara_on: bool,
+    motion_on: bool,
+    m_amt: float,
+    eased: bool,
+    out_h: int,
+    FPS: int,
+    spec_label: str,
+    audio_file: str,
+    frames_dir: str,
+    video_codec_args: List[str],
+    enc_name: str,
+    pix_fmt: str,
+    tmp_out: str,
+    enc_stage: str,
+    max_workers: int,
+    cache_dir: Optional[str] = None,
+) -> Tuple[bool, str, int, int]:
+    """Encode N independent line-aligned video segments concurrently (with optional persistent
+    segment cache in `cache_dir`) and losslessly mux all segments + audio into `tmp_out`."""
+    global ACTIVE_RENDER_PROC
+    RATE = rate_line(FPS)
+    n_segs = len(chunk_splits)
+    total_frames = bounds[-1][2]
+    total_sec = total_frames / float(FPS)
+    cpus = os.cpu_count() or 2
+
+    codec_args = list(encoder_args(video_codec_args, out_h, FPS))
+    workers = max(1, min(max_workers, n_segs))
+    if enc_name == "libx264" and "-threads" not in codec_args:
+        codec_args += ["-threads", str(max(2, cpus // max(1, workers)))]
+
+    chunk_dir = os.path.join(frames_dir, "_chunks")
+    shutil.rmtree(chunk_dir, ignore_errors=True)
+    os.makedirs(chunk_dir, exist_ok=True)
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+
+    # Plan all segments and partition into cache hits vs dirty segments needing encoding
+    seg_plans: List[Tuple[int, int, int, int, float, float, List[Tuple[float, float]], Optional[str], str]] = []
+    cached_paths: Dict[int, str] = {}
+    dirty_indices: List[int] = []
+    for ci, (s0, s1) in enumerate(chunk_splits):
+        F0 = bounds[s0][0]
+        F1 = bounds[s1 - 1][2]
+        n_frames = F1 - F0
+        t0 = F0 / float(FPS)
+        dur_c = n_frames / float(FPS)
+        local_specs: List[Tuple[float, float]] = []
+        for a, b in spec_ranges:
+            if b > t0 + 1e-4 and a < t0 + dur_c - 1e-4:
+                la = max(0.0, a - t0)
+                lb = min(dur_c, b - t0)
+                if lb - la > 1e-3:
+                    local_specs.append((la, lb))
+        shash: Optional[str] = None
+        target_mp4 = os.path.join(chunk_dir, f"chunk_{ci:02d}.mp4")
+        if cache_dir:
+            shash = _segment_cache_hash(
+                s0, s1, bounds, base_frames, line_photo, line_text, line_pieces, line_kara,
+                new_sigs, spec_color, local_specs, audio_file, t0, kara_on, motion_on,
+                m_amt, eased, enc_name, codec_args, pix_fmt, out_h, FPS,
+            )
+            target_mp4 = os.path.join(cache_dir, f"seg_{shash}.mp4")
+        seg_plans.append((ci, s0, s1, n_frames, t0, dur_c, local_specs, shash, target_mp4))
+        if cache_dir and os.path.exists(target_mp4) and os.path.getsize(target_mp4) > 0:
+            cached_paths[ci] = target_mp4
+        else:
+            dirty_indices.append(ci)
+
+    reused = len(cached_paths)
+    dirty_n = len(dirty_indices)
+    stage_msg = enc_stage
+    if reused == n_segs:
+        stage_msg = f"⚡ [階段 3/4] 全部 {n_segs} 段視訊快取命中，直接無損封裝 {spec_label}..."
+    elif reused > 0:
+        stage_msg = f"⚡ [階段 3/4] 局部增量編碼 {spec_label}（沿用 {reused}/{n_segs} 段快取，僅重編 {dirty_n} 段）..."
+
+    handle = _MultiProcHandle()
+    ACTIVE_RENDER_PROC = handle
+    done_us = [seg_plans[ci][5] * 1e6 if ci in cached_paths else 0.0 for ci in range(n_segs)]
+    prog_lock = threading.Lock()
+    emit_lock = threading.Lock()
+    start_t = time.time()
+    last_emit = [0.0]
+    max_done = [sum(done_us) / 1e6]
+
+    def _emit_prog(force: bool = False) -> None:
+        now = time.time()
+        with prog_lock:
+            if not force and now - last_emit[0] < 1.0:
+                return
+            last_emit[0] = now
+            tot_done = max(max_done[0], min(total_sec, sum(done_us) / 1e6))
+            max_done[0] = tot_done
+        frac = min(1.0, tot_done / max(0.01, total_sec))
+        wall = max(0.1, now - start_t)
+        dirty_done = max(0.0, tot_done - sum(seg_plans[i][5] for i in cached_paths))
+        speed = (dirty_done if reused > 0 else tot_done) / wall
+        detail = f"已編碼 {_mmss(tot_done)}／{_mmss(total_sec)}（{int(frac * 100)}%）"
+        if speed > 0.01 and not force:
+            left_sec = max(0.0, (total_sec - tot_done) / speed)
+            eta = f"{int(left_sec // 60)} 分 {int(left_sec % 60)} 秒" if left_sec >= 60 else f"{int(left_sec)} 秒"
+            detail += f" · 速度 {speed:.1f} 倍 · 約再 {eta}"
+        with emit_lock:
+            update_progress(True, "render", 70 + int(frac * 20), stage_msg, detail)
+
+    if reused > 0:
+        _emit_prog(force=(dirty_n == 0))
+
+    def _run_chunk(ci: int) -> Tuple[int, str, str]:
+        _, s0, s1, n_frames, t0, dur_c, local_specs, shash, target_mp4 = seg_plans[ci]
+        F0 = bounds[s0][0]
+
+        c_photo = os.path.join(chunk_dir, f"c{ci:02d}_photo.txt")
+        p_lines: List[str] = []
+        last_p = ""
+        for li in range(s0, s1):
+            for fp, nf in line_photo[li]:
+                if nf > 0:
+                    p_lines.append(f"file '{fp}'\n{RATE}duration {nf / FPS:.6f}\n")
+                    last_p = fp
+        p_lines.append(f"file '{last_p}'\n{RATE}")
+        with open(c_photo, "w", encoding="utf-8") as fh:
+            fh.writelines(p_lines)
+
+        c_kara_args: List[str] = []
+        if kara_on and line_kara is not None:
+            c_kara = os.path.join(chunk_dir, f"c{ci:02d}_kara.txt")
+            kl: List[str] = []
+            for li in range(s0, s1):
+                for fp, nf in line_kara[li]:
+                    if nf > 0:
+                        kl.append(f"file '{fp}'\n{RATE}duration {nf / FPS:.6f}\n")
+            kl.append(f"file '{kara_empty}'\n{RATE}")
+            with open(c_kara, "w", encoding="utf-8") as fh:
+                fh.writelines(kl)
+            c_kara_args = ["-f", "concat", "-safe", "0", "-i", c_kara]
+
+        c_text_args: List[str] = []
+        c_head: Optional[str] = None
+        if motion_on and line_text is not None and line_pieces is not None:
+            c_text = os.path.join(chunk_dir, f"c{ci:02d}_text.txt")
+            tl: List[str] = []
+            last_t = ""
+            for li in range(s0, s1):
+                for fp, nf in line_text[li]:
+                    if nf > 0:
+                        tl.append(f"file '{fp}'\n{RATE}duration {nf / FPS:.6f}\n")
+                        last_t = fp
+            tl.append(f"file '{last_t}'\n{RATE}")
+            with open(c_text, "w", encoding="utf-8") as fh:
+                fh.writelines(tl)
+            c_text_args = ["-f", "concat", "-safe", "0", "-i", c_text]
+            shifted: List[Tuple[int, int, Any]] = []
+            for li in range(s0, s1):
+                for f0, f1, sp in line_pieces[li]:
+                    if sp is None:
+                        shifted.append((f0 - F0, f1 - F0, None))
+                    else:
+                        kind, var, r0, den = sp
+                        shifted.append((f0 - F0, f1 - F0, (kind, var, r0 - F0, den)))
+            c_head = motion_head(shifted, m_amt, eased, FPS, 3 if kara_on else 2)
+
+        c_vfc = build_video_filter(local_specs, spec_color, karaoke=kara_on, head=c_head, fps=FPS, out_h=out_h)
+        if motion_on and c_vfc:
+            c_flt = os.path.join(chunk_dir, f"c{ci:02d}_filter.txt")
+            with open(c_flt, "w", encoding="utf-8") as fh:
+                fh.write(c_vfc)
+            vf_args = [*filter_script_args(c_flt), "-map", "[vout]"]
+        elif c_vfc:
+            vf_args = ["-filter_complex", c_vfc, "-map", "[vout]"]
+        else:
+            vf_args = ["-map", "0:v:0"]
+
+        part_mp4 = os.path.join(chunk_dir, f"part_{ci:02d}.mp4") if cache_dir else target_mp4
+        cmd = [
+            FFMPEG, "-hide_banner", "-y", "-nostats", "-progress", "pipe:1",
+            "-f", "concat", "-safe", "0", "-i", c_photo,
+            "-ss", f"{t0:.6f}", "-t", f"{dur_c + 0.5:.6f}", "-i", audio_file,
+            *c_kara_args, *c_text_args, *vf_args, "-an",
+            *codec_args, "-frames:v", str(n_frames), "-r", str(FPS),
+            "-video_track_timescale", str(FPS * 1000), "-g", str(FPS),
+            "-pix_fmt", pix_fmt, part_mp4,
+        ]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+        handle.add(proc)
+        err_holder: List[bytes] = []
+        er_th = threading.Thread(target=lambda: err_holder.append(proc.stderr.read() if proc.stderr else b""), daemon=True)
+        er_th.start()
+        blk: Dict[str, str] = {}
+        for raw in iter(proc.stdout.readline, b"") if proc.stdout else ():
+            line = raw.decode("utf-8", errors="replace").strip()
+            if "=" not in line:
+                continue
+            k, _, v = line.partition("=")
+            blk[k] = v
+            if k != "progress":
+                continue
+            if CANCEL_REQUESTED:
+                handle.kill()
+                break
+            us_s = blk.get("out_time_us") or blk.get("out_time_ms") or ""
+            try:
+                us = max(0.0, min(dur_c * 1e6, float(us_s)))
+            except ValueError:
+                us = 0.0
+            if v == "end":
+                us = dur_c * 1e6
+            with prog_lock:
+                if us > done_us[ci]:
+                    done_us[ci] = us
+            _emit_prog(False)
+            blk = {}
+        proc.wait()
+        er_th.join(timeout=10)
+        err_s = (err_holder[0] if err_holder else b"").decode("utf-8", errors="replace").strip()
+        if proc.returncode == 0 and os.path.exists(part_mp4) and os.path.getsize(part_mp4) > 0:
+            if cache_dir and part_mp4 != target_mp4:
+                os.replace(part_mp4, target_mp4)
+        return proc.returncode, target_mp4, err_s
+
+    try:
+        chunk_mp4s: List[Tuple[int, str]] = [(ci, p) for ci, p in cached_paths.items()]
+        if dirty_indices:
+            use_workers = max(1, min(workers, len(dirty_indices)))
+            if use_workers == 1:
+                for ci in dirty_indices:
+                    rc, mp4_p, err_s = _run_chunk(ci)
+                    if CANCEL_REQUESTED:
+                        handle.kill()
+                        return False, "cancelled", reused, n_segs
+                    if rc != 0 or not os.path.exists(mp4_p) or os.path.getsize(mp4_p) == 0:
+                        handle.kill()
+                        return False, err_s, reused, n_segs
+                    chunk_mp4s.append((ci, mp4_p))
+            else:
+                with ThreadPoolExecutor(max_workers=use_workers) as pool:
+                    futs = [(ci, pool.submit(_run_chunk, ci)) for ci in dirty_indices]
+                    for ci, fut in futs:
+                        rc, mp4_p, err_s = fut.result()
+                        if CANCEL_REQUESTED:
+                            handle.kill()
+                            return False, "cancelled", reused, n_segs
+                        if rc != 0 or not os.path.exists(mp4_p) or os.path.getsize(mp4_p) == 0:
+                            handle.kill()
+                            return False, err_s, reused, n_segs
+                        chunk_mp4s.append((ci, mp4_p))
+
+        chunks_list = os.path.join(chunk_dir, "chunks_list.txt")
+        with open(chunks_list, "w", encoding="utf-8") as fh:
+            for _, mp4_p in sorted(chunk_mp4s):
+                fh.write(f"file '{mp4_p}'\n")
+
+        mux_cmd = [
+            FFMPEG, "-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", chunks_list,
+            "-i", audio_file, "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "320k",
+            "-movflags", "+faststart", "-shortest", tmp_out,
+        ]
+        mux_proc = subprocess.Popen(mux_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+        handle.add(mux_proc)
+        _, mux_err_b = mux_proc.communicate()
+        if CANCEL_REQUESTED:
+            return False, "cancelled", reused, n_segs
+        if mux_proc.returncode != 0 or not os.path.exists(tmp_out) or os.path.getsize(tmp_out) == 0:
+            return False, (mux_err_b or b"").decode("utf-8", errors="replace").strip(), reused, n_segs
+
+        # Prune stale unused segments from seg_cache/ so disk usage stays bounded to ~1x output size
+        if cache_dir:
+            keep = {os.path.basename(p) for _, p in chunk_mp4s}
+            for fn in os.listdir(cache_dir):
+                if fn.startswith("seg_") and fn.endswith(".mp4") and fn not in keep:
+                    try:
+                        os.remove(os.path.join(cache_dir, fn))
+                    except OSError:
+                        pass
+        _emit_prog(True)
+        return True, "", reused, n_segs
+    finally:
+        handle.kill()
+        ACTIVE_RENDER_PROC = None
+        shutil.rmtree(chunk_dir, ignore_errors=True)
+
+
 def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
     t0 = time.time()
     slug = proj["slug"]
@@ -1691,6 +2276,9 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
     m_amt = motion.amount(proj)
     m_text: List[str] = []
 
+    workers = _render_workers()
+    _grids(FRAME_H, FRAME_W)
+    stage1_tasks: List[Tuple[int, str, str, Image.Image]] = []
     for idx, seg in enumerate(timeline):
         _check_cancel()
         pct = 4 + int((idx + 1) / max(1, total_segs) * 26)
@@ -1718,15 +2306,36 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
             text_path = os.path.join(frames_dir, f"mov_{idx:03d}.png")
             new_sigs[f"mbg_{idx:03d}"] = seg_sig
             if not (old_sigs.get(f"mbg_{idx:03d}") == seg_sig and os.path.exists(frame_path) and os.path.exists(text_path)):
-                render_background(proj, seg, bg_cache).save(frame_path, compress_level=1)
-                _overlay(idx).save(text_path, compress_level=1)
+                stage1_tasks.append((idx, frame_path, text_path, render_background(proj, seg, bg_cache)))
             m_text.append(text_path)
         else:
             new_sigs[f"base_{idx:03d}"] = seg_sig
             frame_path = os.path.join(frames_dir, f"base_{idx:03d}.png")
             if not (old_sigs.get(f"base_{idx:03d}") == seg_sig and os.path.exists(frame_path)):
-                compose_frame(render_background(proj, seg, bg_cache), _overlay(idx)).save(frame_path, compress_level=1)
+                stage1_tasks.append((idx, frame_path, "", render_background(proj, seg, bg_cache)))
         base_frames.append((frame_path, sc_id, sc_path, st, et, dur, seg_sig))
+
+    if stage1_tasks:
+        # Render overlays cleanly on caller thread (Fast FreeType + cached vignette) then compose/save in parallel
+        s1_work = [(fp, tp, bg, _overlay(i)) for i, fp, tp, bg in stage1_tasks]
+
+        def _save_stage1(item):
+            fp, tp, bg, ov = item
+            if motion_on:
+                bg.save(fp, compress_level=1)
+                ov.save(tp, compress_level=1)
+            else:
+                compose_frame(bg, ov).save(fp, compress_level=1)
+
+        if workers == 1 or len(s1_work) <= 2:
+            for item in s1_work:
+                _check_cancel()
+                _save_stage1(item)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for fut in [pool.submit(_save_stage1, item) for item in s1_work]:
+                    _check_cancel()
+                    fut.result()
 
     # [Claude 2026-10-26] 轉場：照片層用 20 種樣式之一（固定／依序／隨機），文字層淡入淡出；
     # 格數跟秒數走（每秒 40 格）；前後同一張照片時照片不轉場。簽名含樣式、秒數、格數，換樣式才重畫。
@@ -1772,64 +2381,85 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
 
     m_text_concat = ""
     m_head: Optional[str] = None
+    line_slices: Dict[str, Any] = {}
     if motion_on:
         m_text_concat, m_pieces = _motion_streams(proj, timeline, base_frames, m_text, run_of, run_first, mplan, m_amt,
                                                   motion.ease(proj), plan,
                                                   TRANS_DURATION, TRANS_STEPS, frames_dir, old_sigs, new_sigs, concat_lines,
-                                                  bg_cache, _overlay, _gold_end if kara_on else None, FPS)
+                                                  bg_cache, _overlay, _gold_end if kara_on else None, FPS,
+                                                  line_slices=line_slices)
         m_head = motion_head(m_pieces, m_amt, motion.ease(proj), FPS, 3 if kara_on else 2)
+    else:
+        line_photo_nm: List[List[Tuple[str, int]]] = [[] for _ in base_frames]
 
-    def _hold_line(path: str, n: int):
-        if n > 0:
-            concat_lines.append(f"file '{path}'\n{RATE}duration {n / FPS:.6f}\n")
+        def _hold_line(path: str, n: int, li: int):
+            if n > 0:
+                concat_lines.append(f"file '{path}'\n{RATE}duration {n / FPS:.6f}\n")
+                line_photo_nm[li].append((path, n))
 
-    for idx in (range(len(base_frames)) if not motion_on else ()):
-        _check_cancel()
-        curr_path, curr_sc, curr_scp, st, et, dur, curr_sig = base_frames[idx]
-        fhs, fhe, fte = bounds[idx]
-        if idx < len(base_frames) - 1:
-            if lyric_video:
-                if idx == 0:
-                    update_progress(True, "render", 65, "✨ [階段 2/4] 沒有照片：不做轉場，歌詞直接換句", "")
-                _hold_line(curr_path, fhe - fhs)
-                continue
-            style = plan[idx]
-            style_label = dict(TRANSITION_STYLES).get(style, style)
-            pct = 30 + int((idx + 1) / total_trans_pairs * 35)
-            update_progress(
-                True, "render", pct,
-                f"✨ [階段 2/4] 正在生成 {TRANS_DURATION:.2f}s 轉場（{style_label}）({idx + 1}/{total_trans_pairs} 組)",
-                f"已合成 {(idx + 1) * TRANS_STEPS}/{total_trans_pairs * TRANS_STEPS} 張過渡幀"
-            )
-            next_path, next_sc, next_scp, _, _, _, next_sig = base_frames[idx + 1]
-            # [Claude 2026-10-26] 以實際照片檔判斷（間奏用專屬照片時，跟同 Scene 的歌詞段要照常轉場）
-            same_photo = (curr_scp == next_scp) if (curr_scp or next_scp) else (curr_sc == next_sc)
-            _hold_line(curr_path, fhe - fhs)
-            n_tr = fte - fhe                                   # one picture per frame of the transition
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for idx in range(len(base_frames)):
+                _check_cancel()
+                curr_path, curr_sc, curr_scp, st, et, dur, curr_sig = base_frames[idx]
+                fhs, fhe, fte = bounds[idx]
+                if idx < len(base_frames) - 1:
+                    if lyric_video:
+                        if idx == 0:
+                            update_progress(True, "render", 65, "✨ [階段 2/4] 沒有照片：不做轉場，歌詞直接換句", "")
+                        _hold_line(curr_path, fhe - fhs, idx)
+                        continue
+                    style = plan[idx]
+                    style_label = dict(TRANSITION_STYLES).get(style, style)
+                    pct = 30 + int((idx + 1) / total_trans_pairs * 35)
+                    update_progress(
+                        True, "render", pct,
+                        f"✨ [階段 2/4] 正在生成 {TRANS_DURATION:.2f}s 轉場（{style_label}）({idx + 1}/{total_trans_pairs} 組)",
+                        f"已合成 {(idx + 1) * TRANS_STEPS}/{total_trans_pairs * TRANS_STEPS} 張過渡幀"
+                    )
+                    next_path, next_sc, next_scp, _, _, _, next_sig = base_frames[idx + 1]
+                    # [Claude 2026-10-26] 以實際照片檔判斷（間奏用專屬照片時，跟同 Scene 的歌詞段要照常轉場）
+                    same_photo = (curr_scp == next_scp) if (curr_scp or next_scp) else (curr_sc == next_sc)
+                    _hold_line(curr_path, fhe - fhs, idx)
+                    n_tr = fte - fhe                                   # one picture per frame of the transition
 
-            pair_sig = f"{curr_sig}_{next_sig}_{style}_{TRANS_DURATION:.3f}_{n_tr}_{int(same_photo)}"
-            gold_end = _gold_end(idx) if kara_on else 0
-            if gold_end:
-                pair_sig += f"_k{gold_end}"
-            pair_key = f"trans_{idx:03d}"
-            new_sigs[pair_key] = pair_sig
-            trans_paths = [os.path.join(frames_dir, f"trans_{idx:03d}_{step:02d}.png") for step in range(1, n_tr + 1)]
-            if trans_paths and not (old_sigs.get(pair_key) == pair_sig and all(os.path.exists(tp) for tp in (trans_paths[0], trans_paths[-1]))):
-                bgA = render_background(proj, timeline[idx], bg_cache)
-                bgB = render_background(proj, timeline[idx + 1], bg_cache)
-                ovA, ovB = _overlay(idx), _overlay(idx + 1)
-                if gold_end:
-                    ovA = ovA.copy()
-                    ovA.alpha_composite(render_karaoke_strip(str(timeline[idx].get("text", "")), str(timeline[idx].get("type", "lyric")), gold_end), (0, KARAOKE_STRIP_Y))
-                for step, tp in enumerate(trans_paths, start=1):
-                    if step % 4 == 0:
-                        _check_cancel()
-                    sm = 0.5 - 0.5 * math.cos((step / float(n_tr)) * math.pi)
-                    compose_transition_frame(style, bgA, bgB, ovA, ovB, sm, same_photo).save(tp, compress_level=1)
-            for tp in trans_paths:
-                _hold_line(tp, 1)
-        else:
-            _hold_line(curr_path, fhe - fhs)
+                    pair_sig = f"{curr_sig}_{next_sig}_{style}_{TRANS_DURATION:.3f}_{n_tr}_{int(same_photo)}"
+                    gold_end = _gold_end(idx) if kara_on else 0
+                    if gold_end:
+                        pair_sig += f"_k{gold_end}"
+                    pair_key = f"trans_{idx:03d}"
+                    new_sigs[pair_key] = pair_sig
+                    trans_paths = [os.path.join(frames_dir, f"trans_{idx:03d}_{step:02d}.png") for step in range(1, n_tr + 1)]
+                    if trans_paths and not (old_sigs.get(pair_key) == pair_sig and all(os.path.exists(tp) for tp in (trans_paths[0], trans_paths[-1]))):
+                        bgA = render_background(proj, timeline[idx], bg_cache)
+                        bgB = render_background(proj, timeline[idx + 1], bg_cache)
+                        ovA, ovB = _overlay(idx), _overlay(idx + 1)
+                        if gold_end:
+                            ovA = ovA.copy()
+                            ovA.alpha_composite(render_karaoke_strip(str(timeline[idx].get("text", "")), str(timeline[idx].get("type", "lyric")), gold_end), (0, KARAOKE_STRIP_Y))
+                        A_arr = np.asarray(bgA, dtype=np.float32)
+                        B_arr = None if same_photo else np.asarray(bgB, dtype=np.float32)
+                        premA, aA = _premul_overlay(ovA)
+                        premB, aB = _premul_overlay(ovB)
+
+                        def _draw_nm(item):
+                            step, tp = item
+                            sm = 0.5 - 0.5 * math.cos((step / float(n_tr)) * math.pi)
+                            _compose_transition_fast(style, A_arr, B_arr, premA, aA, premB, aB, sm, same_photo).save(tp, compress_level=1)
+
+                        items = list(enumerate(trans_paths, start=1))
+                        if workers == 1 or len(items) <= 2:
+                            for it in items:
+                                _check_cancel()
+                                _draw_nm(it)
+                        else:
+                            for fut in [pool.submit(_draw_nm, it) for it in items]:
+                                _check_cancel()
+                                fut.result()
+                    for tp in trans_paths:
+                        _hold_line(tp, 1, idx)
+                else:
+                    _hold_line(curr_path, fhe - fhs, idx)
+        line_slices["photo"] = line_photo_nm
 
     with open(sig_file, "w", encoding="utf-8") as f:
         # [SIGN2MV 2026-11-27] old entries of the other path stay (a signature is only ever written together
@@ -1865,6 +2495,8 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
 
     # 金字條影片：跟照片串同樣的時間切法；停留時照每個字的時間換圖，轉場期間是空的（轉場畫面自己帶金字）
     kara_args: List[str] = []
+    empty_p = ""
+    line_kara: Optional[List[List[Tuple[str, int]]]] = None
     if kara_on:
         kdir = os.path.join(frames_dir, "karaoke")
         os.makedirs(kdir, exist_ok=True)
@@ -1883,12 +2515,14 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
             return kp
 
         k_lines: List[str] = []
+        line_kara = [[] for _ in base_frames]
 
         k_rate = RATE                            # the strip on the same frame grid as the text under it
 
-        def _kadd(path: str, n: int):
+        def _kadd(path: str, n: int, li: int):
             if n > 0:
                 k_lines.append(f"file '{path}'\n{k_rate}duration {n / FPS:.6f}\n")
+                line_kara[li].append((path, n))
 
         # [SIGN2MV 2026-11-29] on the pictures' own frames (frame_bounds): it changes with them, never a frame apart
         for i in range(len(base_frames)):
@@ -1898,17 +2532,18 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
             cur_f, cur_n = fhs, 0
             for f, n in _kara_frames(i):
                 if f > cur_f:
-                    _kadd(_strip(i, cur_n), f - cur_f)
+                    _kadd(_strip(i, cur_n), f - cur_f, i)
                     cur_f = f
                 cur_n = n
-            _kadd(_strip(i, cur_n), fhe - cur_f)
-            _kadd(empty_p, fte - fhe)
+            _kadd(_strip(i, cur_n), fhe - cur_f, i)
+            _kadd(empty_p, fte - fhe, i)
         k_lines.append(f"file '{empty_p}'\n{k_rate}")
         kara_concat = os.path.join(frames_dir, "karaoke_concat.txt")
         with open(kara_concat, "w", encoding="utf-8") as f:
             f.writelines(k_lines)
         kara_args = ["-f", "concat", "-safe", "0", "-i", kara_concat]
-    vfc = build_video_filter(spec_ranges, spectrum_color_hex(proj), karaoke=kara_on, head=m_head, fps=FPS, out_h=out_h)
+    spec_color = spectrum_color_hex(proj)
+    vfc = build_video_filter(spec_ranges, spec_color, karaoke=kara_on, head=m_head, fps=FPS, out_h=out_h)
     text_args: List[str] = []
     if motion_on:
         # the photo stream is followed by the still text layer; the filter is long (the window of every line),
@@ -1935,6 +2570,10 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
     last_err = ""
     failures: List[str] = []
     global ACTIVE_RENDER_PROC
+    total_frames = bounds[-1][2] if bounds else 0
+    use_seg_cache = should_use_seg_cache(len(base_frames), total_frames, FPS, lyric_video)
+    cache_reused = 0
+    cache_total = 0
     for n_try, (enc_name, enc_args, pix_fmt) in enumerate(attempts):
         _check_cancel()
         if n_try:
@@ -1950,6 +2589,35 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
             enc_stage = (f"🎬 [階段 3/4] {ENCODER_LABELS[prev]} 編碼失敗，改用 {ENCODER_LABELS[enc_name]} 編碼"
                          + ("，會比較慢..." if enc_name == "libx264" else "..."))
             update_progress(True, "render", 70, enc_stage, encoder_reason(last_err))
+
+        n_chunks = choose_encode_chunks(len(base_frames), total_frames, FPS, motion_on, enc_name)
+        chunk_splits = (
+            plan_cache_segments(bounds, FPS) if use_seg_cache
+            else (plan_chunk_splits(bounds, n_chunks) if n_chunks > 1 else [])
+        )
+        seg_cache_dir = os.path.join(frames_dir, "seg_cache") if use_seg_cache else None
+        seg_workers = max(n_chunks, 2 if (use_seg_cache and (os.cpu_count() or 2) >= 8) else 1)
+        if len(chunk_splits) > 1 and line_slices.get("photo"):
+            ok, c_err, c_reused, c_total = _encode_chunked(
+                chunk_splits, bounds, base_frames, line_slices["photo"],
+                line_slices.get("text"), line_slices.get("pieces"), line_kara, new_sigs, empty_p,
+                spec_ranges, spec_color, kara_on, motion_on, m_amt, motion.ease(proj),
+                out_h, FPS, spec, audio_file, frames_dir, enc_args, enc_name, pix_fmt, tmp_out,
+                enc_stage, seg_workers, cache_dir=seg_cache_dir,
+            )
+            _check_cancel()
+            if ok:
+                encoder_used = enc_name
+                cache_reused, cache_total = (c_reused, c_total) if use_seg_cache else (0, 0)
+                break
+            # Clean partial chunk output and retry the same encoder in single-process mode (e.g. GPU session cap)
+            if os.path.exists(tmp_out):
+                try:
+                    os.remove(tmp_out)
+                except OSError:
+                    pass
+            last_err = c_err
+
         try:
             proc = subprocess.Popen(_encode_cmd(enc_args, pix_fmt), stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
             ACTIVE_RENDER_PROC = proc
@@ -1972,10 +2640,11 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
     )
     elapsed = round(time.time() - t0, 2)
     verify_res = execute_mv_verification(proj, custom_timestamps=None)
+    cache_note = f" | ⚡ 沿用 {cache_reused}/{cache_total} 段視訊快取" if cache_reused > 0 else ""
     update_progress(
         False, "render", 100,
         f"🎉《{title}》{spec} MV 合成渲染與驗收完成！(耗時 {elapsed}s)",
-        f"編碼器：{encoder_used} | 輸出：{output_mv}"
+        f"編碼器：{encoder_used}{cache_note} | 輸出：{output_mv}"
     )
     return {
         "status": "ok",
@@ -1983,7 +2652,9 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
         "encoder": encoder_used,
         "spec": spec,
         "output_mv": output_mv,
-        "verification": verify_res
+        "cache_reused": cache_reused,
+        "cache_total": cache_total,
+        "verification": verify_res,
     }
 
 
