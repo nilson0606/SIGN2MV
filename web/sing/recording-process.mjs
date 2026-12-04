@@ -23,6 +23,17 @@ export function originalVocalRanges(value=[],duration) {
   }
   return ranges;
 }
+export function originalAudioRanges(value=[],duration) {
+  if(!Array.isArray(value)||value.length>200)throw Error('原音檔段落最多 200 段。');
+  if(value.length&&(!Number.isFinite(duration)||duration<=0))throw Error('缺少原音檔段落的歌曲長度。');
+  const ranges=value.map(r=>({start:r.start,end:r.end})).sort((a,b)=>a.start-b.start);
+  for(let i=0;i<ranges.length;i++){
+    const r=ranges[i];
+    if(!Number.isFinite(r.start)||!Number.isFinite(r.end)||r.start<0||r.end-r.start<.1||r.end>duration)throw Error('原音檔段落需在歌曲內且至少 0.1 秒。');
+    if(i&&r.start<ranges[i-1].end)throw Error('原音檔段落不可重疊。');
+  }
+  return ranges;
+}
 export function originalVocalWindows(ranges,segments) {
   const windows=[];
   for(const s of segments)for(const r of ranges){
@@ -136,14 +147,29 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
   const ranges=original?originalVocalRanges(original.ranges,meta.post.reference.duration):[];
   const originalIndex=original?meta.stems?.indexOf(original.stem):-1;
   if(original&&(!['vocals','lead'].includes(original.stem)||originalIndex<0||!tracks[originalIndex]))throw Error('缺少指定區間的原唱音軌，請補建歌曲音軌後重新試合。');
+  const fullAudio=meta.mode==='mix'?meta.post.originalAudio:null;
+  const fullRanges=fullAudio?originalAudioRanges(fullAudio.ranges,meta.post.reference.duration):[];
+  const fullAudioIndex=fullAudio?meta.stems?.indexOf(fullAudio.stem):-1;
+  if(fullAudio&&(!['original','vocals','lead'].includes(fullAudio.stem)||fullAudioIndex<0||!tracks[fullAudioIndex]))throw Error('缺少指定段落的原音檔，請重新確認歌曲音軌後再試合。');
   const windows=originalVocalWindows(ranges,meta.post.segments);
+  const fullWindows=originalVocalWindows(fullRanges.map(r=>({...r,mode:'original'})),meta.post.segments);
   const voiceGate=context.createGain();processed.output.connect(voiceGate);
   voiceGate.gain.setValueAtTime(1,0);
-  for(const w of windows.filter(w=>w.mode==='original')){
+  for(const w of [...windows.filter(w=>w.mode==='original'),...fullWindows].sort((a,b)=>a.when-b.when)){
     w.envelope.forEach((p,i)=>voiceGate.gain[i?'linearRampToValueAtTime':'setValueAtTime'](1-p.gain,p.time));
     voiceGate.gain.setValueAtTime(1,w.when+w.duration);
   }
   const mix=meta.fixedMixGains?fixedRecordingMix(context,voiceGate,meta,volume):createRecordingMix(context,voiceGate,context.destination,{mode:meta.mode,settings:meta.balance,voiced:()=>false,volume});
+  const backingGate=context.createGain();backingGate.gain.setValueAtTime(1,0);backingGate.connect(mix.input);
+  const gateBackingStem=Boolean(fullAudio&&(fullAudio.stem==='original'||fullAudio.stem==='vocals'));
+  const gateAllNonFull=fullAudio?.stem==='original';
+  const backingIndex=meta.stems?.indexOf('backing')??-1;
+  if(gateBackingStem){
+    for(const w of fullWindows){
+      w.envelope.forEach((p,i)=>backingGate.gain[i?'linearRampToValueAtTime':'setValueAtTime'](1-p.gain,p.time));
+      backingGate.gain.setValueAtTime(1,w.when+w.duration);
+    }
+  }
   if(p.duration>0)voice.start(p.when,p.source,p.duration);
   const rms=(buffer,time)=>{
     const a=buffer.getChannelData(0),start=Math.max(0,Math.floor(time*rate)),end=Math.min(a.length,start+Math.floor(.1*rate));
@@ -152,15 +178,24 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
   for(const w of windows){
     const node=context.createBufferSource(),gain=context.createGain();node.buffer=tracks[originalIndex];
     if(node.buffer.duration<w.source+w.duration-.001)throw Error('原唱音軌長度不足，請補建完整音軌。');
+    node.connect(gain);gain.connect(gateAllNonFull?backingGate:mix.input);
+    w.envelope.forEach((p,i)=>gain.gain[i?'linearRampToValueAtTime':'setValueAtTime'](p.gain,p.time));
+    node.start(w.when,w.source,w.duration);
+  }
+  for(const w of fullWindows){
+    const node=context.createBufferSource(),gain=context.createGain();node.buffer=tracks[fullAudioIndex];
+    if(node.buffer.duration<w.source+w.duration-.001)throw Error('原音檔長度不足，請重新確認歌曲音檔。');
     node.connect(gain);gain.connect(mix.input);
     w.envelope.forEach((p,i)=>gain.gain[i?'linearRampToValueAtTime':'setValueAtTime'](p.gain,p.time));
     node.start(w.when,w.source,w.duration);
   }
   for(const segment of meta.post.segments)for(const [index,buffer] of tracks.entries()){
-    if(index===originalIndex)continue;
+    if(index===originalIndex||index===fullAudioIndex)continue;
     const length=Math.min(segment.duration,buffer.duration-segment.songTime);
     if(length<=0||segment.songTime<0)continue;
-    const node=context.createBufferSource();node.buffer=buffer;node.connect(mix.input);node.start(segment.offset,segment.songTime,length);
+    const node=context.createBufferSource();node.buffer=buffer;
+    node.connect((gateAllNonFull||(gateBackingStem&&index===backingIndex))?backingGate:mix.input);
+    node.start(segment.offset,segment.songTime,length);
   }
   // Automate the same two buses offline. Both accompaniment and harmony share one gain.
   let sampleIndex=0;
@@ -169,9 +204,19 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     while(sampleIndex+1<meta.post.samples.length&&meta.post.samples[sampleIndex+1].offset<=sourceTime)sampleIndex++;
     const sample=meta.post.samples[sampleIndex];
     const voiced=!!sample?.hz&&Math.abs(sample.offset-sourceTime)<.2;
-    const backingRms=segment?Math.hypot(...tracks.map((b,i)=>i===originalIndex&&!windows.some(w=>t>=w.when&&t<w.when+w.duration)?0:rms(b,segment.songTime+t-segment.offset))):0;
+    const inOrig=windows.some(w=>t>=w.when&&t<w.when+w.duration);
+    const inFull=fullWindows.some(w=>t>=w.when&&t<w.when+w.duration);
+    const songAt=segment?segment.songTime+t-segment.offset:0;
+    const backingRms=!segment?0
+      :(inFull&&fullAudio?.stem==='original')?rms(tracks[fullAudioIndex],songAt)
+      :Math.hypot(...tracks.map((b,i)=>{
+        if(i===fullAudioIndex)return inFull?rms(b,songAt):0;
+        if(i===originalIndex)return inOrig?rms(b,songAt):0;
+        if(i===backingIndex&&inFull&&fullAudio?.stem==='vocals')return 0;
+        return rms(b,songAt);
+      }));
     mix.setLevels(balanceGains({mode:meta.mode,settings:meta.balance,voiceRms:rms(raw,sourceTime),backingRms,voiced}),t);
     if(Math.round(t*10)%100===0)await new Promise(resolve=>setTimeout(resolve,0));
   }
-  const rendered=await context.startRendering();mix.disconnect();voiceGate.disconnect();processed.disconnect();singer.disconnect();return editRecordingAudio(rendered,cuts);
+  const rendered=await context.startRendering();mix.disconnect();backingGate.disconnect();voiceGate.disconnect();processed.disconnect();singer.disconnect();return editRecordingAudio(rendered,cuts);
 }

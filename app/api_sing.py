@@ -403,6 +403,23 @@ def router(ctx: Context) -> APIRouter:
         if asset == "reference":
             ref.pop("stems", None)
             return ref
+        if asset == "original":
+            found = ref_dir(cache_id)
+            if not found:
+                return json_err(404, "本機基準已刪除，請重新準備。")
+            _, p, s = found
+            if p["pitchShift"] != 0:
+                return json_err(404, "升降 Key 版本請由分離音軌合成原音檔。")
+            song_dir = ctx.library().song_dir(ref["songId"])
+            clip_path = song_dir / clip_name(s, p["seconds"]) if p["seconds"] else None
+            if clip_path and clip_path.is_file():
+                path = clip_path
+            else:
+                rel = (s.get("source") or {}).get("audio") or ""
+                path = song_dir / rel if rel else None
+            if not path or not path.is_file():
+                return json_err(404, "找不到歌曲原始音檔，請到「歌曲庫」確認。")
+            return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
         if asset in ("vocals", "accompaniment", "lead", "backing"):
             rel = (ref.get("stems") or {}).get(asset)
             path = ctx.library().song_dir(ref["songId"]) / rel if rel else None

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Sing page, segment recording: each segment now has a **Use segment X original audio** (`使用第 X 段原音檔`) button
+  right below **Record segment X** to use the original full song audio (instrumental, original lead vocal, and
+  harmonies) for that segment without recording it. Choosing original audio and completing a recording for that
+  segment overwrite each other cleanly while keeping all saved takes; segments using original audio are marked
+  on the timeline, previewable on their own, and crossfaded cleanly into the full assembled mix (served via
+  `/sr/library/<cacheId>/original` for original key, or summed from separated stems on shifted keys).
+
 - MV picture cards: eight new no-GPU original styles with 16 expressive facial features — four Pillow-rendered
   「極簡_gemini」 engines (現代, 古風, 可愛, 科幻) and four Bezier-vector + glow 「極簡_SVG」 engines powered by
   `resvg-py` (現代, 古風, 可愛, 科幻, placed under 「極簡_claude」 and marked recommended). The original 「極簡」

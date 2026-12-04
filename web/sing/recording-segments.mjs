@@ -70,10 +70,23 @@ export function sourceOffset(meta,time) {
   const s=meta?.post?.segments?.find(s=>time>=s.songTime&&time<s.songTime+s.duration);
   return s?s.offset+time-s.songTime:null;
 }
+export const ORIGINAL_SEGMENT_SOURCE='__original__';
+export function isOriginalSegmentSource(id){return id===ORIGINAL_SEGMENT_SOURCE;}
+export function originalSegmentRanges(draft) {
+  validateSegmentDraft(draft);
+  const merged=[];
+  for(const p of draft.parts){
+    if(!isOriginalSegmentSource(p.takeId))continue;
+    if(merged.length&&Math.abs(merged.at(-1).end-p.start)<=1e-6)merged.at(-1).end=p.end;
+    else merged.push({start:p.start,end:p.end});
+  }
+  return merged;
+}
 export function missingSegmentRanges(draft,rows,delayMs=300,useOriginal=false) {
   validateSegmentDraft(draft);const shift=delayMs/1000,result=[];
   const replaced=useOriginal?originalVocalRanges(draft.originalVocalRanges,draft.duration).filter(r=>r.mode==='original'):[];
   for(const p of draft.parts){
+    if(useOriginal&&isOriginalSegmentSource(p.takeId))continue;
     let needed=[[p.start,p.end]];
     for(const r of replaced)needed=needed.flatMap(([a,b])=>r.end<=a||r.start>=b?[[a,b]]:[[a,Math.min(b,r.start)],[Math.max(a,r.end),b]].filter(([start,end])=>end>start));
     const row=rows.find(r=>r.id===(p.takeId||draft.baseId));

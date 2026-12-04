@@ -74,6 +74,11 @@ main{max-width:1360px}
 /* 分段色塊：沒選的暗、選中（要錄）的亮、正在錄的亮＋閃。用 #segment-timeline 提高優先順序，蓋過主題的一般按鈕漸層 */
 #segment-timeline .segment-block{background:var(--muted-bg);background-image:none;color:var(--soft);opacity:.55;font-weight:500;box-shadow:none;filter:none}
 #segment-timeline .segment-block.selected{background:var(--signal-button,var(--accent));color:var(--button-text);opacity:1;font-weight:800;box-shadow:inset 0 -3px var(--accent)}
+#segment-timeline .segment-block.use-original{background:rgba(245,190,82,.18);color:#fde68a;opacity:.92;box-shadow:inset 0 3px #f59e0b}
+#segment-timeline .segment-block.use-original.selected{background:var(--signal-button,var(--accent));color:var(--button-text);opacity:1;box-shadow:inset 0 4px #f59e0b,inset 0 -3px var(--accent)}
+#segment-use-original[aria-pressed="true"]{background:rgba(245,158,11,.22);border-color:#f59e0b;color:#fde68a}
+:root[data-theme="warm"] #segment-timeline .segment-block.use-original{color:#ffda9e}
+:root[data-theme="warm"] #segment-use-original[aria-pressed="true"]{color:#ffe3b3}
 #segment-timeline .segment-block.recording{opacity:1;animation:segment-recording .6s ease-in-out infinite alternate}
 @keyframes segment-recording{from{filter:brightness(.8);box-shadow:inset 0 -3px var(--accent)}to{filter:brightness(1.5);box-shadow:inset 0 0 0 3px rgba(255,255,255,.9),inset 0 -3px var(--accent)}}
 @media (prefers-reduced-motion:reduce){#segment-timeline .segment-block.recording{animation:none;filter:brightness(1.3);box-shadow:inset 0 0 0 3px rgba(255,255,255,.9)}}

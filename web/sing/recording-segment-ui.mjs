@@ -1,7 +1,7 @@
 import {localizedConfirm} from './i18n.mjs';
 import {guideOut} from './mono-output.mjs';
 import {revealPlayerVideo} from './player-view.mjs';
-import {segmentDraft,validateSegmentDraft,normalizeSegmentNames,splitSegment,moveBoundary,mergeBoundary,formatSegmentTime as fmt,parseSegmentTime,missingSegmentRanges,composeSegmentVoice,segmentMixMetadata} from './recording-segments.mjs';
+import {segmentDraft,validateSegmentDraft,normalizeSegmentNames,splitSegment,moveBoundary,mergeBoundary,formatSegmentTime as fmt,parseSegmentTime,missingSegmentRanges,composeSegmentVoice,segmentMixMetadata,ORIGINAL_SEGMENT_SOURCE,isOriginalSegmentSource,originalSegmentRanges} from './recording-segments.mjs';
 import {remixRecording,wavBlob,delaySeconds,originalVocalRanges} from './recording-process.mjs';
 import {recordingSceneDefaultsVersion} from './recording-scenes.mjs';
 import {createRenderedRecordingPreview} from './recording-live-preview.mjs';
@@ -58,14 +58,41 @@ export function createSegmentRecording(options) {
   }
   async function listenTake(){
     if(busy()||takeLoading||!enabled)return;
-    const row=validRows().find(r=>r.id===part()?.takeId&&r.segmentTake);
-    if(!row)throw Error('本段尚未選用錄音，請先錄這一段，或在右側挑選演唱版本。');
-    const mode=takeMode,delay=Number($('delay').value),ref=structuredClone(row.post.reference),balance=options.recording.balanceSettings();if(mode==='mix')delaySeconds(delay);
-    if(mode==='mix'&&!reference()?.hasPreview)throw Error('加入伴樂需要已保存的伴奏音軌，請先補建音軌，或改選「純人聲」。');
+    const current=part();
+    const isOrig=isOriginalSegmentSource(current?.takeId);
+    const row=isOrig?null:validRows().find(r=>r.id===current?.takeId&&r.segmentTake);
+    if(!isOrig&&!row)throw Error('本段尚未選用錄音，請先錄這一段，或在右側挑選演唱版本。');
+    const mode=takeMode,delay=Number($('delay').value),balance=options.recording.balanceSettings();
+    const ref=isOrig?structuredClone(reference()):structuredClone(row.post.reference);
+    if(isOrig&&!ref)throw Error('請先載入歌曲基準後再試聽原音檔。');
+    if(!isOrig&&mode==='mix')delaySeconds(delay);
+    if(!isOrig&&mode==='mix'&&!reference()?.hasPreview)throw Error('加入伴樂需要已保存的伴奏音軌，請先補建音軌，或改選「純人聲」。');
+    if(isOrig&&ref.pitchShift&&!ref.hasPreview)throw Error('升降 Key 版本試聽原音檔需要已保存的分離音軌，請先補建音軌。');
     clearTakePreview();loop=false;previewEnd=null;options.player()?.pauseVideo?.();options.pauseOther();$('audio').pause();
-    const request=takeRequest,cancelled=()=>request!==takeRequest||!enabled||busy();takeSourceId=row.id;takeLoading=true;render();status(`正在準備本段試聽：${takeModeLabel()}…`);
+    const request=takeRequest,cancelled=()=>request!==takeRequest||!enabled||busy();takeSourceId=isOrig?ORIGINAL_SEGMENT_SOURCE:row.id;takeLoading=true;render();
+    status(isOrig?`正在準備本段原音檔試聽：${current.name}…`:`正在準備本段試聽：${takeModeLabel()}…`);
     let decoder;
     try{
+      if(isOrig){
+        decoder=new AudioContext({sampleRate:48000,sinkId:{type:'none'}});
+        const buffers=[];
+        for(const stem of ref.pitchShift?['accompaniment','vocals']:['original']){
+          const bytes=await options.loadStem(ref,stem);if(cancelled())return;
+          buffers.push(await decoder.decodeAudioData(bytes));if(cancelled())return;
+        }
+        const rate=buffers[0].sampleRate,s0=Math.max(0,Math.floor(current.start*rate)),s1=Math.min(buffers[0].length,Math.max(s0+1,Math.ceil(current.end*rate)));
+        const channels=Math.max(...buffers.map(b=>b.numberOfChannels)),len=Math.max(1,s1-s0);
+        const clip=new AudioBuffer({numberOfChannels:channels,length:len,sampleRate:rate});
+        for(let c=0;c<channels;c++){
+          const out=clip.getChannelData(c);
+          for(const buf of buffers){const src=buf.getChannelData(Math.min(c,buf.numberOfChannels-1));const avail=Math.min(len,Math.max(0,src.length-s0));for(let i=0;i<avail;i++)out[i]+=src[s0+i];}
+        }
+        const wav=wavBlob(clip);if(cancelled())return;
+        takeURL=URL.createObjectURL(wav);$('take-audio').src=takeURL;$('take-audio').hidden=false;
+        await $('take-audio').play();
+        if(request===takeRequest)status(`正在試聽本段原音檔：${current.name}（含配樂、原唱與和音，不套用歌聲校正）。`);
+        return;
+      }
       const blob=await store.blob(row,'voice');
       if(cancelled())return;
       if(!blob.size)throw Error('無法讀取本段人聲錄音，請確認歌曲庫。');
@@ -207,13 +234,17 @@ export function createSegmentRecording(options) {
       try{if(localStorage.getItem(selectionKey())!==part().id)localStorage.setItem(selectionKey(),part().id);}catch{}
     }
     $('record').textContent=draft?`錄製第 ${selected+1} 段`:'錄這一段';
+    const isOrig=isOriginalSegmentSource(part()?.takeId);
+    $('use-original').textContent=draft?(isOrig?`✓ 第 ${selected+1} 段已用原音檔（再按取消）`:`使用第 ${selected+1} 段原音檔`):'使用原音檔';
+    $('use-original').setAttribute('aria-pressed',String(isOrig));
+    $('use-original').disabled=locked||!draft||!ref||(!!ref.pitchShift&&!ref.hasPreview);
     if(takeSourceId&&takeSourceId!==part()?.takeId)clearTakePreview();
-    const take=validRows().find(r=>r.id===part()?.takeId&&r.segmentTake);
-    $('listen-selected').disabled=locked||takeLoading||!take;
+    const take=isOrig?null:validRows().find(r=>r.id===part()?.takeId&&r.segmentTake);
+    $('listen-selected').disabled=locked||takeLoading||(!take&&!isOrig);
     $('delete-selected').disabled=locked||!take;
     for(const id of takeModeIds){$(id).value=takeMode;$(id).disabled=locked||!draft;}
     for(const id of guideModeIds){syncGuideSelect($(id),reference());if($(id).value!==guideMode&&guideMode==='lead'&&reference()?.vocalMode!=='lead')guideMode='original';$(id).value=guideMode;$(id).disabled=locked||!draft;}
-    $('take-info').textContent=take?`本段錄音：${takeName(take)} · ${new Date(take.created).toLocaleTimeString()} · ${takeModeLabel()} · ${takeMode==='voice'?'直接播放原始收音':`歌聲校正 ${$('delay').value} ms（含起唱與尾音餘量）`}${take.diagnostics?.status==='incomplete'?' · 診斷未完整保存：'+take.diagnostics.error:take.diagnostics?.status==='saved'?' · 診斷已保存':''}`:'本段尚未選用錄音；錄完保存後即可試聽，也可在右側挑選已錄版本。';
+    $('take-info').textContent=isOrig?`本段採用原始音檔（含配樂、原唱與和音，免錄音）；若改按「錄製第 ${selected+1} 段」錄完保存會自動覆蓋成你的錄音。`:take?`本段錄音：${takeName(take)} · ${new Date(take.created).toLocaleTimeString()} · ${takeModeLabel()} · ${takeMode==='voice'?'直接播放原始收音':`歌聲校正 ${$('delay').value} ms（含起唱與尾音餘量）`}${take.diagnostics?.status==='incomplete'?' · 診斷未完整保存：'+take.diagnostics.error:take.diagnostics?.status==='saved'?' · 診斷已保存':''}`:'本段尚未選用錄音；錄完保存後即可試聽，也可在右側挑選已錄版本，或改用此段原音檔。';
     renderOriginal(locked||!draft);
     if(!draft)return;
     const p=part();$('song').dataset.i18nUser='';$('song').textContent=ref?.title||'';$('seek').max=draft.duration;
@@ -228,20 +259,22 @@ export function createSegmentRecording(options) {
     $('boundary-time').value=hasBoundary?fmt(draft.parts[boundary].start):'00:00.000';$('undo').disabled=locked||(!history.length&&!hasBoundary);
     $('timeline').replaceChildren();
     draft.parts.forEach((p,i)=>{
-      const b=document.createElement('button');b.type='button';b.className='segment-block'+(i===selected?' selected':'')+(capture&&capture.partId===p.id?' recording':'');b.style.width=(p.end-p.start)/draft.duration*100+'%';b.textContent=String(i+1);b.title=`${p.name} ${fmt(p.start)}–${fmt(p.end)}`;b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(i===selected));b.disabled=locked;b.onclick=()=>{selected=i;render();};$('timeline').append(b);
+      const b=document.createElement('button');const partOrig=isOriginalSegmentSource(p.takeId);b.type='button';b.className='segment-block'+(i===selected?' selected':'')+(partOrig?' use-original':'')+(capture&&capture.partId===p.id?' recording':'');b.style.width=(p.end-p.start)/draft.duration*100+'%';b.textContent=partOrig?`${i+1} 原`:String(i+1);b.title=`${p.name} ${fmt(p.start)}–${fmt(p.end)}${partOrig?'（使用原音檔）':''}`;b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(i===selected));b.disabled=locked;b.onclick=()=>{selected=i;render();};$('timeline').append(b);
       if(i){const marker=document.createElement('button');marker.type='button';marker.className='segment-marker';marker.style.left=p.start/draft.duration*100+'%';marker.setAttribute('aria-label',`拖曳分界 ${i}，${fmt(p.start)}`);marker.disabled=locked;marker.textContent='│';marker.onclick=()=>{boundary=i;render();};
         marker.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();boundary=i;change(()=>moveBoundary(draft,i,p.start+(e.key==='ArrowRight'?1:-1)*Number($('step').value)));}};
         marker.onpointerdown=e=>{if(locked)return;e.preventDefault();marker.setPointerCapture(e.pointerId);const rect=$('timeline').getBoundingClientRect();let t=p.start;marker.onpointermove=ev=>{t=Math.max(draft.parts[i-1].start+.1,Math.min(p.end-.1,(ev.clientX-rect.left)/rect.width*draft.duration));marker.style.left=t/draft.duration*100+'%';$('boundary-time').value=fmt(t);};marker.onpointerup=()=>{marker.onpointermove=null;boundary=i;change(()=>moveBoundary(draft,i,t));};marker.onpointercancel=()=>render();};$('timeline').append(marker);}
     });
     const eligible=validRows();
-    $('take').replaceChildren();option($('take'),'','尚未選用錄音／未錄處留空');
+    $('take').replaceChildren();option($('take'),'','尚未選用錄音／未錄處留空');option($('take'),ORIGINAL_SEGMENT_SOURCE,'🎵 使用原音檔（含配樂、原唱與和音）');
     const partTakes=eligible.filter(r=>r.segmentTake?.partId===p.id);
     partTakes.forEach(r=>option($('take'),r.id,`${takeName(r)} · ${new Date(r.created).toLocaleString()} · ${r.seconds.toFixed(1)} 秒`));
     // Preserve an existing choice inherited by splitting or an older draft, without offering other sections' takes.
-    const inherited=p.takeId&&!partTakes.some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
-    if(p.takeId&&![...$('take').options].some(o=>o.value===p.takeId))option($('take'),p.takeId,inherited?`沿用已選錄音 · ${takeName(inherited)||inherited.title} · ${new Date(inherited.created).toLocaleString()}`:'已選版本未找到');$('take').value=p.takeId||'';
-    $('take-count').textContent=`本段共有 ${partTakes.length} 個錄音版本，全部列出；可重錄多次。${inherited?'另保留草稿原先選用的錄音，可改選本段版本。':''}`;
-    const missing=missingSegmentRanges(draft,eligible,Number($('delay').value)||0,$('output').value!=='voice');$('coverage').textContent=missing.length?`待補錄或涵蓋不足：${missing.join('、')}。可改選本段版本，或明確勾選保留靜音。`:'所有段落都有可用人聲；可試合完整版本。';
+    const inherited=p.takeId&&!isOriginalSegmentSource(p.takeId)&&!partTakes.some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
+    if(p.takeId&&!isOriginalSegmentSource(p.takeId)&&![...$('take').options].some(o=>o.value===p.takeId))option($('take'),p.takeId,inherited?`沿用已選錄音 · ${takeName(inherited)||inherited.title} · ${new Date(inherited.created).toLocaleString()}`:'已選版本未找到');$('take').value=p.takeId||'';
+    $('take-count').textContent=`本段共有 ${partTakes.length} 個錄音版本，全部列出；可重錄多次，也可切換為使用原音檔。${inherited?'另保留草稿原先選用的錄音，可改選本段版本。':''}`;
+    const missing=missingSegmentRanges(draft,eligible,Number($('delay').value)||0,$('output').value!=='voice');
+    const origCount=draft.parts.filter(x=>isOriginalSegmentSource(x.takeId)).length;
+    $('coverage').textContent=missing.length?`待補錄或涵蓋不足：${missing.join('、')}。可改選本段版本、設為使用原音檔，或明確勾選保留靜音。`:(origCount?`所有段落已就緒（含 ${origCount} 段使用原音檔）；可試合完整版本。`:'所有段落都有可用人聲；可試合完整版本。');
     $('loop').setAttribute('aria-pressed',String(loop));$('loop').textContent=loop?'停止循環練唱':'循環練唱本段';$('record').disabled=!!capture||conflict||!ref||(guideMode!=='original'&&!ref.hasPreview);
   }
   async function refresh(){const request=++loading,currentKey=key,list=await store.list();if(request!==loading||currentKey!==key)return;rows=list;render();}
@@ -377,18 +410,35 @@ export function createSegmentRecording(options) {
     try{
       status('正在讀取各段乾淨人聲並試合…');await refresh();const missing=missingSegmentRanges(plan,validRows(),delay,mode==='mix');
       if(missing.length&&!$('allow-gaps').checked)throw Error('尚未完整涵蓋：'+missing.join('、')+'。請補唱，或勾選「允許未錄範圍保留靜音」。');
+      const fullOrigRanges=mode==='mix'?originalSegmentRanges(plan):[];
+      const origPartsCount=plan.parts.filter(p=>isOriginalSegmentSource(p.takeId)).length;
       const sources=new Map();
-      for(const id of new Set(plan.parts.map(p=>p.takeId).filter(Boolean))){const meta=validRows().find(r=>r.id===id);if(!meta){if(!missing.length||$('allow-gaps').checked)continue;throw Error('找不到採用版本，請確認歌曲庫。');}const blob=await store.blob(meta,'voice');if(!blob.size)throw Error('乾淨人聲音檔無法讀取。');sources.set(id,{meta,audio:await decoder.decodeAudioData(await blob.arrayBuffer())});}
-      if(!sources.size&&!(mode==='mix'&&plan.originalVocalRanges?.length))throw Error('至少需錄好一段並選用錄音版本。');
+      for(const id of new Set(plan.parts.map(p=>p.takeId).filter(id=>id&&!isOriginalSegmentSource(id)))){const meta=validRows().find(r=>r.id===id);if(!meta){if(!missing.length||$('allow-gaps').checked)continue;throw Error('找不到採用版本，請確認歌曲庫。');}const blob=await store.blob(meta,'voice');if(!blob.size)throw Error('乾淨人聲音檔無法讀取。');sources.set(id,{meta,audio:await decoder.decodeAudioData(await blob.arrayBuffer())});}
+      if(!sources.size&&!(mode==='mix'&&(plan.originalVocalRanges?.length||fullOrigRanges.length)))throw Error('至少需錄好一段並選用錄音版本，或將段落設為使用原音檔。');
       const raw=composeSegmentVoice(plan,sources,{sampleRate:decoder.sampleRate,delayMs:delay}),voice=wavBlob(raw),tracks=[],stems=[];
-      const ranges=originalVocalRanges(plan.originalVocalRanges,plan.duration),original=mode==='mix'&&ranges.length?{version:1,stem:ref.vocalMode==='lead'?'lead':'vocals',ranges}:null;
-      if(mode==='mix'){if(!ref.hasPreview)throw Error('加入伴樂或原唱需要已保存的分離音軌。');stems.push('accompaniment');if(ref.vocalMode==='lead'&&!noBacking)stems.push('backing');if(original)stems.push(original.stem);for(const stem of stems){const b=await decoder.decodeAudioData(await options.loadStem(ref,stem));if(b.duration<plan.duration-.15)throw Error('分離音軌長度不足，請補建完整音軌。');tracks.push(b);}}
+      const subtractRanges=(list,holes)=>{let out=list.map(r=>({...r}));for(const h of holes)out=out.flatMap(r=>(h.end<=r.start||h.start>=r.end)?[r]:[...(h.start-r.start>=.1?[{...r,end:h.start}]:[]),...(r.end-h.end>=.1?[{...r,start:h.end}]:[])]);return out;};
+      const ranges=originalVocalRanges(subtractRanges(plan.originalVocalRanges||[],fullOrigRanges),plan.duration),original=mode==='mix'&&ranges.length?{version:1,stem:ref.vocalMode==='lead'?'lead':'vocals',ranges}:null;
+      let originalAudio=null;
+      if(mode==='mix'){
+        const needSeparated=Boolean(sources.size||ranges.length||ref.pitchShift||!fullOrigRanges.length);
+        if((needSeparated||ref.pitchShift)&&!ref.hasPreview)throw Error('加入伴樂或原唱需要已保存的分離音軌。');
+        const addStem=s=>{if(!stems.includes(s))stems.push(s);};
+        if(needSeparated){addStem('accompaniment');if(ref.vocalMode==='lead'&&!noBacking)addStem('backing');}
+        if(original)addStem(original.stem);
+        if(fullOrigRanges.length){
+          const fullStem=!ref.pitchShift?'original':(ref.vocalMode==='lead'&&!noBacking?'lead':'vocals');
+          addStem(fullStem);
+          originalAudio={version:1,stem:fullStem,ranges:fullOrigRanges};
+        }
+        for(const stem of stems){const b=await decoder.decodeAudioData(await options.loadStem(ref,stem));if(b.duration<plan.duration-.15)throw Error('分離音軌長度不足，請補建完整音軌。');tracks.push(b);}
+      }
       const meta=await segmentMixMetadata(raw,{id:crypto.randomUUID(),title:ref.title+' · 分段合成',videoId:ref.videoId,created:Date.now(),mime:'audio/wav',rawMime:'audio/wav',rawBytes:voice.size,mode,stems,seconds:plan.duration,sourceSeconds:plan.duration,complete:true,appliedDelayMs:delay,recordingDelayMs:delay,postDefaults:recordingSceneDefaultsVersion,postEdit:{version:1,start:0,end:plan.duration,fadeIn:0,fadeOut:0},segmentComposition:{version:1,draft:plan,delayMs:delay,crossfadeSeconds:.012},post:{version:1,reference:ref,scoring:composeScoring(),offsetMs:delay,segments:[{offset:0,songTime:0,duration:plan.duration}],samples:[]}},balance);if(request!==serial||key!==plan.key)return;
       if(original)meta.post.originalVocals=original;
+      if(originalAudio)meta.post.originalAudio=originalAudio;
       const mix=wavBlob(await remixRecording(raw,tracks,meta,delay,{edit:meta.postEdit}));meta.bytes=mix.size;if(request!==serial||key!==plan.key)return;
       trial={meta,mix,voice,raw,tracks,dirty:false};trialPreview.set({raw,tracks,meta,ms:delay});trialURL=URL.createObjectURL(mix);$('audio').src=trialURL;$('audio').hidden=false;$('audio').load();
       if(join){$('audio').currentTime=Math.max(0,part().start-3);audioEnd=Math.min(plan.duration,part().end+3);await $('audio').play();}
-      status(`已試合完整 ${fmt(plan.duration)} · ${outputLabel(out)} · 歌聲校正 ${delay} ms${original?` · 原唱加入 ${ranges.length} 個區間`:''}。目前為暫存試聽；滿意後按「存到錄音後處理」。`);
+      status(`已試合完整 ${fmt(plan.duration)} · ${outputLabel(out)} · 歌聲校正 ${delay} ms${original?` · 原唱加入 ${ranges.length} 個區間`:''}${origPartsCount?` · 原音檔 ${origPartsCount} 段`:''}。目前為暫存試聽；滿意後按「存到錄音後處理」。`);
     }finally{await decoder.close().catch(()=>{});work=false;render();options.changed();}
   }
   function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>status(e.message)));}
@@ -426,6 +476,19 @@ export function createSegmentRecording(options) {
   action('boundary-play',async()=>{loop=false;const t=draft.parts[boundary].start;previewEnd=Math.min(draft.duration,t+3);await seek(Math.max(0,t-3));options.player().playVideo();});
   action('loop',async()=>{loop=!loop;previewEnd=null;render();if(loop){$('audio').pause();await seek(part().start);options.player().playVideo();}else options.player()?.pauseVideo?.();});
   action('record',record);action('stop',()=>stop());action('compose',()=>compose());action('join',()=>compose(true));
+  action('use-original',()=>{
+    if(!draft||busy()||conflict)return;
+    const ref=reference();
+    if(ref?.pitchShift&&!ref.hasPreview){status('升降 Key 版本使用原音檔需要已保存的分離音軌，請先補建音軌。');return;}
+    const idx=selected+1;
+    if(isOriginalSegmentSource(part()?.takeId)){
+      change(()=>{part().takeId=null;});
+      status(`已取消第 ${idx} 段使用原音檔；可按「錄製第 ${idx} 段」錄音，或在右側挑選已錄版本。`);
+    }else{
+      change(()=>{part().takeId=ORIGINAL_SEGMENT_SOURCE;});
+      status(`第 ${idx} 段已改用原音檔（含配樂、原唱與和音，免錄音）；若改按「錄製第 ${idx} 段」錄完保存會自動覆蓋成你的錄音。`);
+    }
+  });
   action('listen-selected',listenTake);
   action('delete-selected',deleteTake);
   action('delete-song-takes',deleteSongTakes);

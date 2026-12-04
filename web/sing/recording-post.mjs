@@ -213,7 +213,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
         const delayMs=row.appliedDelayMs??(row.parentId?row.delayMs:0)??0;
         // Original-singer replacement belongs to the full mix. Solo needs only
         // the recorded singer; retain the mix mode so saved gain stays identical.
-        const singerOnly={...row,post:{...row.post,originalVocals:null}};
+        const singerOnly={...row,post:{...row.post,originalVocals:null,originalAudio:null}};
         blob=wavBlob(await remixRecording(raw,[],singerOnly,delayMs,{softening:row.vocalSoftening?.strength||'off',volume:row.postVolume,effects:row.vocalEffects,progress:status}));
       }finally{await context.close();}
     }
