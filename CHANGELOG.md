@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sing page, post-production: a seventh one-click preset, **🔆 Studio Bright** (`studio_bright`), for takes that
+  record dull. It is Studio Clear & Tight with light de-essing (15%), a +4 dB high shelf, 60% Air, no doubler and a
+  brighter reverb. Measured on one real take, 5 kHz and up comes out about as bright as the song's separated
+  original vocal (Studio Clear & Tight stays about 3 dB darker there); 3.5–5 kHz is still about 2.5 dB under it.
 - Sing page, recording post-production overhaul:
   - Fixed spectral noise reduction (`recording-repair.mjs`) skipping leading digital silence/trim padding (`rms < 3e-4`)
     and using 20th–70th percentile median + decision-directed a-priori SNR Wiener gain with 3-bin frequency smoothing

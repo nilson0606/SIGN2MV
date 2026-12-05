@@ -1735,6 +1735,8 @@ export const messages = {
   "大廳 · 溫暖抒情": "Hall · Warm ballad",
   "空氣感／光澤": "Air / Harmonic sheen",
   "🎙️ 錄音室清晰乾爽（低殘響／微回聲）": "🎙️ Studio Clear & Tight (Low Reverb / Subtle Delay)",
+  "🔆 錄音室清亮（錄音偏悶時）": "🔆 Studio Bright (for takes that sound dull)",
+  "沿用「錄音室清晰乾爽」的低切、去噪、中度壓縮、伴奏讓位、短殘響與響度標準化，但齒音只輕抑制 15%、高頻 +4 dB、空氣感 60%、不加厚、殘響更明亮，適合錄起來偏悶的聲音。": "Same HPF, denoise, medium compression, pocket ducking, short reverb and ~-14 dBFS avg level as Studio Clear & Tight, but light de-essing (15%), +4 dB highs, 60% Air, no doubler and a brighter reverb, for voices that record dull.",
   "沿用「錄音室清晰流行」的人聲清理、低切、空氣感、中度壓縮、伴奏讓位與響度標準化，但把殘響收斂至 9%／0.7 秒、回聲降至 3%（1 次），聽起來更貼耳乾爽。": "Same crisp HPF, cleanup, Air, medium compression, pocket ducking & ~-14 dBFS avg level polish as Clear Pop, with tighter 9% / 0.7 s reverb and subtle 3% single delay.",
   "近似音量匹配（只影響比較；想聽壓縮造成的大小聲差異時可取消勾選）": "Approximate loudness matching (comparison only; uncheck to hear level changes from compression)",
 };
