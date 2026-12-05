@@ -2096,7 +2096,7 @@ def _encode_chunked(
             "-ss", f"{t0:.6f}", "-t", f"{dur_c + 0.5:.6f}", "-i", audio_file,
             *c_kara_args, *c_text_args, *vf_args, "-an",
             *codec_args, "-frames:v", str(n_frames), "-r", str(FPS),
-            "-video_track_timescale", str(FPS * 1000), "-g", str(FPS),
+            "-video_track_timescale", str(FPS * 1000),
             "-pix_fmt", pix_fmt, part_mp4,
         ]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)

@@ -486,6 +486,14 @@ def test_chunked_encode_matches_single_process_parity(client, root, monkeypatch)
                                 capture_output=True, text=True, check=True).stdout)
     assert abs(dur1 - dur3) < 0.08, (dur1, dur3)
 
+    # Each part starts on a keyframe for the copy-mux; inside a part the encoder places its own
+    # keyframes. A forced one every second would pop the picture once a second in long holds.
+    flags = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=flags",
+                            "-of", "csv=p=0", out3["output_mv"]], capture_output=True, text=True, check=True).stdout.split()
+    keys = sum(1 for f in flags if f.startswith("K"))
+    print("keyframes", keys, "seconds", round(dur3, 1))
+    assert keys < dur3 / 2, (keys, dur3)
+
     # Verify continuous smooth change across the first chunk boundary (no jump/flash frame)
     bnds = core.frame_bounds([max(0.1, s["end"] - s["start"]) for s in p3["timeline"]], 0.40, 30)
     splits = core.plan_chunk_splits(bnds, 3)
