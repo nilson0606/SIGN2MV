@@ -641,18 +641,29 @@
       align-items: center;
       gap: 4px;
     }
-    .inp-mmss {
-      width: 68px;
+    /* [Claude 2026-12-05] 下方表格跟歌曲庫的手動調整一樣：一格時間（02:29.50 或 149.5）、±0.5、▶ 只播這一句 */
+    .inp-time {
+      width: 78px;
       font-family: Consolas, monospace;
       text-align: center;
       color: var(--gold-bright) !important;
       font-weight: 700;
     }
-    .inp-sec {
-      width: 72px;
-      font-family: Consolas, monospace;
-      text-align: right;
+    .time-input-pair .btn-sm { padding: 4px 6px; }
+    .tl-idx { display: flex; align-items: center; gap: 6px; font-weight: 800; color: var(--gold); }
+    .tl-player {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(13, 20, 36, 0.6);
     }
+    .tl-player input[type="range"] { flex: 1; min-width: 180px; }
+    .tl-player .tl-time { font-family: Consolas, monospace; font-size: 12.5px; color: var(--gold-bright); }
     .inp-lyric {
       width: 100%;
       min-width: 270px;
@@ -1330,7 +1341,7 @@
     <section class="panel">
       <div class="panel-header" style="margin-bottom:0; border-bottom:none; padding-bottom:0;">
         <div class="panel-title">
-          ⏱️ 字幕時間軸微調器（支援 `02:29` 分秒與 `149.00s` 秒數雙向同步）
+          ⏱️ 字幕時間軸微調器（時間可打 `02:29.50` 分秒或 `149.5` 秒）
           <span id="tlCountBadge" class="pill" style="margin-left:8px;">共 0 段</span>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
@@ -1344,7 +1355,7 @@
       <div id="timelineDrawerBody" style="display:none; margin-top:15px; border-top:1px solid var(--border); padding-top:15px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
           <div style="font-size:12.5px; color:var(--text-muted);">
-            💡 可直接輸入分秒（如 `02:29`、`03:13`）或秒數，點「🎧」可從該句切入前 0.5 秒試聽，點「+2s」可拉長間奏前或片尾字幕餘韻。
+            💡 ▶ 只播這一句（唱到結束自動停），🎧 從前 0.5 秒開始聽並預覽畫面；−0.5／+0.5 移動開始或結束（照片之間不留空，相鄰那句的交界會跟著動），📍 設為目前播放位置，+2s 拉長間奏前或片尾的字幕餘韻。
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-sm" onclick="loadOrRunWhisper(false)">⚡ 檢視 Whisper 逐字聲學時間戳</button>
@@ -1362,15 +1373,24 @@
           <div class="whisper-box" id="whisperList"></div>
         </div>
 
+        <!-- [Claude 2026-12-05] 跟歌曲庫一樣，播放器就在清單上面：跟最上面的母帶播放器是同一個聲音 -->
+        <div class="tl-player" id="tlPlayer">
+          <button class="btn btn-sm btn-gold" id="tlPlayBtn" onclick="liveTogglePlay()">▶ 播放</button>
+          <button class="btn btn-sm" onclick="liveSeekBy(-3)">⏪ 3 秒</button>
+          <button class="btn btn-sm" onclick="liveSeekBy(3)">3 秒 ⏩</button>
+          <input type="range" id="tlSeek" min="0" max="0" step="0.01" value="0" title="拖曳跳到歌曲任一位置（跟最上面的母帶播放器是同一個聲音）" />
+          <span class="tl-time" id="tlSeekTime">00:00.00 / 00:00.00</span>
+        </div>
+
         <div class="tl-table-wrap">
           <table class="tl-table">
             <thead>
               <tr>
-                <th style="width:42px;">#</th>
+                <th style="width:64px;">#</th>
                 <th style="width:105px;">類型</th>
                 <th style="width:165px;">分鏡圖 (Scene)</th>
-                <th style="width:235px;">開始時間 (`MM:SS` / `秒`)</th>
-                <th style="width:210px;">結束時間 (`MM:SS` / `秒`)</th>
+                <th style="width:255px;">開始時間</th>
+                <th style="width:225px;">結束時間</th>
                 <th>字幕內容（自動過濾 AI 字樣）</th>
                 <th style="width:190px;">導演分鏡 / 對齊備註</th>
                 <th style="width:155px;">操作</th>
@@ -3542,13 +3562,15 @@
 
       currentProject.timeline.forEach((seg, idx) => {
         const tr = document.createElement('tr');
+        const lockedInput = 'opacity:0.75; cursor:not-allowed; border-color:rgba(34,197,94,0.5); ';
+        const lockedBtn = seg.locked ? 'disabled style="opacity:0.3; cursor:not-allowed;"' : '';
         const scInfo = currentScenesMap[seg.scene];
         const thumbUrl = scInfo && scInfo.exists
           ? `/api/mv/media?path=${encodeURIComponent(scInfo.path)}&t=${scInfo.mtime || Date.now()}&thumb=480`
           : '';
 
         tr.innerHTML = `
-          <td style="font-weight:800; color:var(--gold);">${idx + 1}</td>
+          <td><div class="tl-idx">${idx + 1}<button class="btn btn-sm" title="只播這一句（唱到結束自動停）" onclick="playSegmentOnly(${idx})">▶</button></div></td>
           <td>
             <select onchange="updateSeg(${idx}, 'type', this.value)" style="width:95px;">
               <option value="intro" ${seg.type === 'intro' ? 'selected' : ''}>🌟 開場卡</option>
@@ -3571,21 +3593,21 @@
           </td>
           <td>
             <div class="time-input-pair">
-              <input type="text" class="inp-mmss" id="st_mmss_${idx}" value="${secToMmss(seg.start)}" ${seg.locked ? 'readonly style="opacity:0.75; cursor:not-allowed; border-color:rgba(34,197,94,0.5); color:#86efac;"' : ''}
-                onchange="onChangeMmss(${idx}, 'start', this.value)" title="${seg.locked ? '🔒 此段落已鎖定（誰都不能改）' : '輸入 MM:SS 如 02:29 自動換算秒數'}" />
-              <input type="number" step="0.05" class="inp-sec" id="st_sec_${idx}" value="${Number(seg.start).toFixed(2)}" ${seg.locked ? 'readonly style="opacity:0.75; cursor:not-allowed; border-color:rgba(34,197,94,0.5); color:#86efac;"' : ''}
-                onchange="onChangeSec(${idx}, 'start', this.value)" />
-              <button class="btn btn-sm" ${seg.locked ? 'disabled style="opacity:0.3; cursor:not-allowed;"' : ''} title="設為目前播放器時間" onclick="setSegToCurrentAudioTime(${idx}, 'start')">📍</button>
+              <input type="text" class="inp-time" value="${secToMmss(seg.start)}" ${seg.locked ? `readonly style="${lockedInput}color:#86efac;"` : ''}
+                onchange="onChangeTimeText(${idx}, 'start', this)" title="${seg.locked ? '🔒 此段落已鎖定（誰都不能改）' : '可打 02:29.50 分秒或 149.5 秒'}" />
+              <button class="btn btn-sm" ${lockedBtn} title="開始時間提早 0.5s" onclick="nudgeRowTime(${idx}, 'start', -0.5)">−0.5</button>
+              <button class="btn btn-sm" ${lockedBtn} title="開始時間延後 0.5s" onclick="nudgeRowTime(${idx}, 'start', 0.5)">+0.5</button>
+              <button class="btn btn-sm" ${lockedBtn} title="設為目前播放器時間" onclick="setSegToCurrentAudioTime(${idx}, 'start')">📍</button>
               <button class="btn btn-sm" title="從切入點前 0.5 秒試聽對齊度" onclick="auditionSegment(${idx})">🎧</button>
             </div>
           </td>
           <td>
             <div class="time-input-pair">
-              <input type="text" class="inp-mmss" id="et_mmss_${idx}" value="${secToMmss(seg.end)}" ${seg.locked ? 'readonly style="opacity:0.75; cursor:not-allowed; border-color:rgba(34,197,94,0.5); color:#38bdf8;"' : ''}
-                onchange="onChangeMmss(${idx}, 'end', this.value)" title="${seg.locked ? '🔒 此段落已鎖定（誰都不能改）' : '輸入結束時間'}" />
-              <input type="number" step="0.05" class="inp-sec" id="et_sec_${idx}" value="${Number(seg.end).toFixed(2)}" ${seg.locked ? 'readonly style="opacity:0.75; cursor:not-allowed; border-color:rgba(34,197,94,0.5); color:#38bdf8;"' : ''}
-                onchange="onChangeSec(${idx}, 'end', this.value)" />
-              <button class="btn btn-sm" ${seg.locked ? 'disabled style="opacity:0.3; cursor:not-allowed;"' : ''} title="拉長尾韻 +2.0s (適用間奏前與片尾)" onclick="extendSegEnd(${idx}, 2.0)">+2s</button>
+              <input type="text" class="inp-time" value="${secToMmss(seg.end)}" ${seg.locked ? `readonly style="${lockedInput}color:#38bdf8;"` : ''}
+                onchange="onChangeTimeText(${idx}, 'end', this)" title="${seg.locked ? '🔒 此段落已鎖定（誰都不能改）' : '可打 02:29.50 分秒或 149.5 秒'}" />
+              <button class="btn btn-sm" ${lockedBtn} title="結束時間提早 0.5s" onclick="nudgeRowTime(${idx}, 'end', -0.5)">−0.5</button>
+              <button class="btn btn-sm" ${lockedBtn} title="結束時間延後 0.5s" onclick="nudgeRowTime(${idx}, 'end', 0.5)">+0.5</button>
+              <button class="btn btn-sm" ${lockedBtn} title="拉長尾韻 +2.0s (適用間奏前與片尾)" onclick="extendSegEnd(${idx}, 2.0)">+2s</button>
             </div>
           </td>
           <td>
@@ -3624,9 +3646,40 @@
       }
     }
 
-    function onChangeMmss(idx, field, mmssStr) {
-      const sec = mmssToSec(mmssStr);
+    // [Claude 2026-12-05] 一格時間，跟歌曲庫一樣：02:29.50、2:29.5、149.5、149.5s 都可以；打錯就說，不會變成 0 秒
+    function parseTimeText(text) {
+      const s = String(text || '').trim().replace(/：/g, ':').replace(/\s*(s|秒)$/i, '');
+      const m = s.match(/^(\d+):(\d+(?:\.\d+)?)$/);
+      if (m) return +(Number(m[1]) * 60 + Number(m[2])).toFixed(3);
+      return /^\d+(?:\.\d+)?$/.test(s) ? +Number(s).toFixed(3) : NaN;
+    }
+
+    function onChangeTimeText(idx, field, input) {
+      const sec = parseTimeText(input.value);
+      if (!Number.isFinite(sec)) {
+        showToast('時間格式不對：請打 02:29.50 或 149.5', true);
+        renderTimelineTable();
+        return;
+      }
       cascadeSegmentTime(idx, field, sec);
+    }
+
+    // −0.5／+0.5：照片卡上那一套（cascadeSegmentTime），交界一起動；訊息只用小提示，不改上面照片區的狀態列
+    function nudgeRowTime(idx, field, deltaSec) {
+      const tl = currentProject && currentProject.timeline;
+      if (!tl || !tl[idx]) return;
+      const cur = parseFloat(tl[idx][field]) || 0;
+      if (!cascadeSegmentTime(idx, field, Math.max(0, +(cur + deltaSec).toFixed(2)))) return;
+      const seg = tl[idx], d = `${deltaSec > 0 ? '+' : '−'}${Math.abs(deltaSec)}`;
+      if (field === 'start') {
+        showToast(idx > 0
+          ? `第 ${idx + 1} 段開始時間 ${d}s → ${secToMmss(seg.start)}（前一段的結束跟著改）`
+          : `第 ${idx + 1} 段開始時間 ${d}s → ${secToMmss(seg.start)}`);
+      } else {
+        showToast(idx + 1 < tl.length
+          ? `第 ${idx + 1} 段結束時間 ${d}s → ${secToMmss(seg.end)}（下一段的開始跟著改）`
+          : `第 ${idx + 1} 段結束時間 ${d}s → ${secToMmss(seg.end)}`);
+      }
     }
 
     function onChangeSec(idx, field, secVal) {
@@ -3650,10 +3703,64 @@
     function auditionSegment(idx) {
       const seg = currentProject.timeline[idx];
       if (!seg) return;
+      tlStop = null;
       audioEl.currentTime = Math.max(0, seg.start - 0.5);
       audioEl.play();
       previewSegmentFrame(idx);
     }
+
+    // ▶ 只播這一句：從這句開始播到結束自動停（歌曲庫「手動調整字幕時間」的 ▶）。
+    // 停的時間用 requestAnimationFrame 看（timeupdate 一秒才幾次，會多播到下一句）；分頁在背景時靠 timeupdate。
+    // 自己按暫停、或跳到這句外面，就不再管它。
+    let tlStop = null, tlStopRaf = 0;
+    function tlStopCheck() {
+      if (tlStop && !audioEl.paused && audioEl.currentTime >= tlStop.end) { tlStop = null; audioEl.pause(); }
+    }
+    function playSegmentOnly(idx) {
+      const seg = currentProject && currentProject.timeline && currentProject.timeline[idx];
+      if (!seg) return;
+      if (!audioEl.src) { showToast('請先在「🎵 母帶音源」選擇母帶音檔', true); return; }
+      const start = Math.max(0, parseFloat(seg.start) || 0), end = parseFloat(seg.end) || 0;
+      if (!(end > start)) return;
+      tlStop = { start, end };
+      audioEl.currentTime = start;
+      audioEl.play().then(() => {
+        cancelAnimationFrame(tlStopRaf);
+        const tick = () => { if (!tlStop) return; tlStopCheck(); tlStopRaf = requestAnimationFrame(tick); };
+        tlStopRaf = requestAnimationFrame(tick);
+      }).catch(e => { tlStop = null; showToast('無法播放：' + e.message, true); });
+    }
+    audioEl.addEventListener('timeupdate', tlStopCheck);
+    audioEl.addEventListener('pause', () => { tlStop = null; });
+    audioEl.addEventListener('seeking', () => {
+      const t = audioEl.currentTime || 0;
+      if (tlStop && (t < tlStop.start - 0.05 || t >= tlStop.end)) tlStop = null;
+    });
+
+    // 表格上面的小播放列：跟最上面的母帶播放器、即時對字幕是同一個聲音
+    let tlSeekDragging = false;
+    function tlShow() {
+      const bar = document.getElementById('tlSeek'), lab = document.getElementById('tlSeekTime'), btn = document.getElementById('tlPlayBtn');
+      if (!bar || !lab || !btn) return;
+      const dur = isFinite(audioEl.duration) ? audioEl.duration : 0;
+      if (String(bar.max) !== String(dur)) bar.max = dur;
+      const t = tlSeekDragging ? (parseFloat(bar.value) || 0) : (audioEl.currentTime || 0);
+      if (!tlSeekDragging) bar.value = t;
+      lab.textContent = `${secToMmss(t)} / ${secToMmss(dur)}`;
+      btn.textContent = audioEl.paused ? '▶ 播放' : '⏸ 暫停';
+    }
+    ['timeupdate', 'play', 'pause', 'seeked', 'durationchange', 'loadedmetadata', 'emptied'].forEach(ev => audioEl.addEventListener(ev, tlShow));
+    (() => {
+      const bar = document.getElementById('tlSeek');
+      if (!bar) return;
+      bar.addEventListener('pointerdown', () => { tlSeekDragging = true; });
+      bar.addEventListener('input', () => {
+        if (audioEl.src) audioEl.currentTime = parseFloat(bar.value) || 0;
+        tlShow();
+      });
+      const done = () => { tlSeekDragging = false; tlShow(); };
+      bar.addEventListener('change', done); bar.addEventListener('pointerup', done); bar.addEventListener('pointercancel', done);
+    })();
 
     function insertRowAfter(idx) {
       const cur = currentProject.timeline[idx];

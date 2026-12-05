@@ -34,6 +34,11 @@
   on the timeline, previewable on their own, and crossfaded cleanly into the full assembled mix (served via
   `/sr/library/<cacheId>/original` for original key, or summed from separated stems on shifted keys).
 
+- MV subtitle timeline (the table at the bottom of the MV page) now works like the song library's manual timing:
+  one time box per start and end (type `02:29.50`, `149.5` or `149.5s`; a typo is refused instead of becoming 0 s),
+  **−0.5 / +0.5** on both the start and the end (the joint with the neighbouring line moves too, as on the photo
+  cards; locked rows are greyed), **▶** on each row plays only that line and stops at its end, and a small player
+  bar above the table (play/pause, ±3 s, seek; the same audio as the master player) so nothing needs scrolling up.
 - MV picture cards: eight new no-GPU original styles with 16 expressive facial features — four Pillow-rendered
   「極簡_gemini」 engines (現代, 古風, 可愛, 科幻) and four Bezier-vector + glow 「極簡_SVG」 engines powered by
   `resvg-py` (現代, 古風, 可愛, 科幻, placed under 「極簡_claude」 and marked recommended). The original 「極簡」
