@@ -7,13 +7,18 @@ const $=id=>document.getElementById('post-audition-'+id);
 export function settingDifferences(a,b,{includeBacking=true}={}){
   const rows=[],add=(label,left,right,format=String)=>{if(left!==right)rows.push({label,a:left==null?'未設定':format(left),b:right==null?'未設定':format(right)});};
   const unit=suffix=>value=>`${value}${suffix}`,signed=suffix=>value=>`${value>0?'+':''}${value}${suffix}`;
-  const strength=value=>({off:'關閉',light:'輕度',medium:'中度',strong:'強烈'})[value]??value;
+  const strength=value=>({off:'關閉',light:'輕度',medium:'中度',strong:'強穩'})[value]??value;
   add('歌唱者音量',a.volume?.voice??100,b.volume?.voice??100,unit('%'));
   if(includeBacking)add('配樂／和音音量',a.volume?.backing??100,b.volume?.backing??100,unit('%'));
   add('歌聲延時校正',a.delayMs??0,b.delayMs??0,signed(' ms'));
   add('歌聲柔化',a.softening??'off',b.softening??'off',strength);
   add('人聲情緒',recordingEmotionLabel(a),recordingEmotionLabel(b));
   const x=a.effects??{},y=b.effects??{};
+  add('低切濾波 (HPF)',x.hpfHz??0,y.hpfHz??0,v=>v?`${v} Hz`:'關閉');
+  add('空氣感／光澤',x.air??0,y.air??0,unit('%'));
+  add('雙軌立體加厚',x.doubler??0,y.doubler??0,unit('%'));
+  add('伴奏人聲讓位',x.ducking??0,y.ducking??0,unit('%'));
+  add('響度標準化',x.normalize??false,y.normalize??false,v=>v?'開啟':'關閉');
   for(const [key,label,fallback,suffix] of [['noise','降噪強度',0,'%'],['deess','齒音抑制',0,'%'],['deessHz','齒音偵測頻率',6000,' Hz'],['breath','呼吸聲降低',0,'%']])add(label,x.cleanup?.[key]??fallback,y.cleanup?.[key]??fallback,unit(suffix));
   const p=x.pitchCorrection??{},q=y.pitchCorrection??{};
   add('音準修正強度',p.amount??0,q.amount??0,unit('%'));
@@ -73,7 +78,7 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
     for(const name of ['a','b']){const button=$(name+'-play');button.setAttribute('aria-pressed',String(active===name));button.textContent=loading===name?`準備 ${name.toUpperCase()}…`:active===name?`● 正在聽 ${name.toUpperCase()}`:`▶ 試聽 ${name.toUpperCase()}`;}
     $('stop').disabled=!active&&!busy;$('mode').disabled=busy||!enabled||row?.mode==='voice';
   }
-  function describe(name){const s=slots[name];$(name+'-info').textContent=s?`情緒 ${recordingEmotionLabel(s)} · 殘響 ${s.effects.reverb}% · 明亮 ${s.effects.reverbTone?.brightness??0} · 寬度 ${s.effects.reverbTone?.width??100}% · 回聲 ${s.effects.echo?.amount??0}% · ${s.effects.effectRegions?.length??0} 段局部效果 · 校正 ${s.delayMs} ms`:'尚未記住設定';}
+  function describe(name){const s=slots[name];$(name+'-info').textContent=s?`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}% · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`:'尚未記住設定';}
   function reset(value,{preserve=false}={}){
     // A remix retains the same raw source and timeline: keep the editing session.
     const continuing=preserve&&value?.parentId===row?.id&&slots.a&&slots.b;

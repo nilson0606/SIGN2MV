@@ -4,7 +4,7 @@ import {isPostRecording} from './recording-store.mjs';
 import {createMV} from './mv-client.mjs';
 import {createMVLibrary} from './mv-library-client.mjs';
 import { createRecordingAudition } from './recording-audition.mjs';
-import { recordingScenes, defaultRecordingEffects, initialRecordingEffects, matchingRecordingScene, recordingEmotions, matchingRecordingEmotion } from './recording-scenes.mjs';
+import { recordingScenes, defaultRecordingEffects, initialRecordingEffects, matchingRecordingScene, recordingEmotions, matchingRecordingEmotion, studioMasterPresets } from './recording-scenes.mjs';
 import { PITCH_DETECTOR_VERSION } from './audio.mjs';
 import { softeningProfile, recordingSofteningSuffix, recordingEffectsSuffix, vocalEffects, reverbProfile, reverbSpacePresets } from './recording-soften.mjs';
 import { scoringProfile } from './scoring.mjs';
@@ -48,13 +48,40 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   const mvLibrary=createMVLibrary({beforePlay:()=>{clearAudio();mv.pause();pause();}});
   const status=text=>{$(statusTarget).textContent=text;};
   function clearAudio(){audition?.stop();const a=$('post-audio');a.pause();a.removeAttribute('src');a.load();a.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
+  function matchingMasterPreset(effects,softening='off'){
+    const norm=vocalEffects({...effects,regions:[],fades:[],effectRegions:[]});
+    return Object.entries(studioMasterPresets).find(([,p])=>(p.softening??'off')===softening&&JSON.stringify(vocalEffects(p.effects))===JSON.stringify(norm))?.[0]??'';
+  }
+  function updateDirtyHint(){
+    const hint=$('post-dirty-hint');
+    const editable=!!(selected?.complete&&selected.rawBytes&&selected.post?.segments?.length);
+    if(!editable){hint.hidden=true;hint.textContent='';return;}
+    let dirty=false;
+    try{
+      const savedDelay=selected.postResult?.delayMs??selected.post?.offsetMs??0;
+      const savedSoft=selected.vocalSoftening?.strength||'off';
+      const savedVol=recordingVolume(selected.postVolume);
+      const savedFx=vocalEffects(initialRecordingEffects(selected));
+      const savedEdit=recordingEdit(selected.postEdit);
+      const curVol=recordingVolume({voice:Number($('post-voice-level').value),backing:Number($('post-backing-level').value)});
+      dirty=Number($('remix-delay').value)!==savedDelay
+        ||$('post-softening').value!==savedSoft
+        ||curVol.voice!==savedVol.voice||curVol.backing!==savedVol.backing
+        ||JSON.stringify(readEffects())!==JSON.stringify(savedFx)
+        ||JSON.stringify(readEdit())!==JSON.stringify(savedEdit);
+    }catch{dirty=true;}
+    hint.hidden=!dirty;
+    hint.textContent=dirty?'⚠️ 目前參數已修改但尚未重新合成；按下下方「重新合成」才會產生新版成品（可供下載或傳送至 MV）。':'';
+  }
   function effectLabels(){
     emotionLabels();
-    for(const id of ['noise','deess','breath','pitch-correction']){const value=$('post-'+id).value;$('post-'+id+'-value').textContent=value==='0'?'0%（關閉）':value+'%';}
+    for(const id of ['noise','deess','breath','pitch-correction','air','doubler','ducking']){const value=$('post-'+id).value;$('post-'+id+'-value').textContent=value==='0'?'0%（關閉）':value+'%';}
+    const hpf=Number($('post-hpf').value);
+    $('post-hpf-value').textContent=hpf?hpf+' Hz':'0 Hz（關閉）';
     const activeRepair=[['noise','降噪'],['deess','齒音'],['breath','呼吸'],['pitch-correction','音準']].filter(([id])=>Number($('post-'+id).value)>0).map(([id,label])=>`${label} ${$('post-'+id).value}%`);
     $('post-repair-summary').textContent=activeRepair.length?activeRepair.join(' · '):'降噪 · 齒音 · 呼吸聲 · 音準（全部關閉）';
     $('post-deess-hz-value').textContent=$('post-deess-hz').value+' Hz';$('post-pitch-speed-value').textContent=$('post-pitch-speed').value+' ms';
-    $('post-reverb-space-help').textContent=reverbSpacePresets[$('post-reverb-space').value].help;
+    $('post-reverb-space-help').textContent=reverbSpacePresets[$('post-reverb-space').value]?.help??'';
     for(const band of ['low','mid','high'])$('post-eq-'+band+'-value').textContent=$('post-eq-'+band).value+' dB';
     $('post-reverb-value').textContent=$('post-reverb').value+'%';
     $('post-reverb-decay-value').textContent=$('post-reverb-decay').value+' 秒';
@@ -62,14 +89,18 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     for(const [id,unit] of [['reverb-brightness',''],['reverb-width','%'],['echo-amount','%'],['echo-time',' ms'],['echo-repeats',' 次'],['echo-feedback','%']])$('post-'+id+'-value').textContent=$('post-'+id).value+unit;
     const spatial=readSpatialEffects(),key=matchingRecordingScene(spatial),r=spatial.reverbOptions,t=spatial.reverbTone,e=spatial.echo;
     $('post-scene').value=key;
-    $('post-scene-status').textContent=`${key?recordingScenes[key].label:'自訂空間效果'} · 殘響 ${spatial.reverb}% · ${reverbSpacePresets[r.space].label} · 尾音 ${r.decay} 秒 · 預延遲 ${r.preDelayMs} ms · 明亮 ${t.brightness} · 寬度 ${t.width}% · 回聲 ${e.amount}%${e.amount?`／${e.timeMs} ms／${e.repeats} 次／每次保留 ${e.feedback}%／${e.pingPong?'左右交替':'中央'}`:''}。`;
+    $('post-scene-status').textContent=`${key?recordingScenes[key].label:'自訂空間效果'} · 殘響 ${spatial.reverb}% · ${reverbSpacePresets[r.space]?.label??r.space} · 尾音 ${r.decay} 秒 · 預延遲 ${r.preDelayMs} ms · 明亮 ${t.brightness} · 寬度 ${t.width}% · 回聲 ${e.amount}%${e.amount?`／${e.timeMs} ms／${e.repeats} 次／每次保留 ${e.feedback}%／${e.pingPong?'左右交替':'中央'}`:''}。`;
+    const fx=readEffects(),masterKey=matchingMasterPreset(fx,$('post-softening').value);
+    $('post-master-preset').value=masterKey;
+    $('post-master-status').textContent=masterKey?studioMasterPresets[masterKey].help:'目前為「自訂」或手動微調後製參數；可隨時從上方選單一鍵切換錄音室範本，或直接在下方微調。';
+    updateDirtyHint();
   }
   function readEmotionSettings(){return {softening:$('post-softening').value,effects:{eq:Object.fromEntries(['low','mid','high'].map(b=>[b,Number($('post-eq-'+b).value)])),compression:$('post-compression').value}};}
   function emotionLabels(){
     const settings=readEmotionSettings(),key=matchingRecordingEmotion(settings),preset=recordingEmotions[key];
     $('post-emotion').value=key;
-    const strength={off:'關閉',light:'輕度',medium:'中度',strong:'強烈'};
-    $('post-emotion-status').textContent=`${preset?.help??'已自行微調音色，可繼續調整或重新選擇情緒。'} EQ 低／中／高：${['low','mid','high'].map(b=>settings.effects.eq[b]).join('／')} dB · 柔化：${strength[settings.softening]} · 壓縮：${strength[settings.effects.compression]}。`;
+    const strength={off:'關閉',light:'輕度',medium:'中度',strong:'強穩'};
+    $('post-emotion-status').textContent=`${preset?.help??'已自行微調音色，可繼續調整或重新選擇情緒。'} EQ 低／中／高：${['low','mid','high'].map(b=>settings.effects.eq[b]).join('／')} dB · 壓縮：${strength[settings.effects.compression]??settings.effects.compression}${settings.softening!=='off'?` · 柔化：${strength[settings.softening]??settings.softening}`:''}。`;
   }
   function readSpatialEffects(){
     return {reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},echo:{amount:Number($('post-echo-amount').value),timeMs:Number($('post-echo-time').value),repeats:Number($('post-echo-repeats').value),feedback:Number($('post-echo-feedback').value),pingPong:$('post-echo-pingpong').value==='on'}};
@@ -77,11 +108,21 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   function setSpatialEffects(recipe){
     $('post-reverb').value=recipe.reverb;
     const reverb=reverbProfile(recipe.reverbOptions);
-    $('post-reverb-space').value=reverb.space;$('post-reverb-decay').value=reverb.decay;$('post-reverb-predelay').value=reverb.preDelayMs;
+    const spaceSelect=$('post-reverb-space');
+    spaceSelect.querySelectorAll('option[data-legacy="1"]').forEach(o=>o.remove());
+    if(!Array.from(spaceSelect.options).some(o=>o.value===reverb.space)){
+      const opt=document.createElement('option');opt.value=reverb.space;opt.dataset.legacy='1';
+      opt.textContent=(reverbSpacePresets[reverb.space]?.label??reverb.space)+'（舊版保存空間）';
+      spaceSelect.append(opt);
+    }
+    spaceSelect.value=reverb.space;$('post-reverb-decay').value=reverb.decay;$('post-reverb-predelay').value=reverb.preDelayMs;
     $('post-reverb-brightness').value=recipe.reverbTone?.brightness??0;$('post-reverb-width').value=recipe.reverbTone?.width??100;
     for(const [id,key,fallback] of [['amount','amount',0],['time','timeMs',300],['repeats','repeats',3],['feedback','feedback',40]])$('post-echo-'+id).value=recipe.echo?.[key]??fallback;
     $('post-echo-pingpong').value=recipe.echo?.pingPong?'on':'off';
     effectLabels();
+  }
+  for(const [key,preset] of Object.entries(studioMasterPresets)){
+    const option=document.createElement('option');option.value=key;option.textContent=preset.label;$('post-master-preset').append(option);
   }
   for(const [key,scene] of Object.entries(recordingScenes)){
     const option=document.createElement('option');option.value=key;option.textContent=scene.label;$('post-scene').append(option);
@@ -94,7 +135,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     for(const [key,label,min,max,step] of [['start','開始（秒）',0,3600,.01],['end','結束（秒）',0,3600,.01],['volume','人聲音量（%）',0,200,5]]){
       const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.dataset.field=key;input.min=min;input.max=max;input.step=step;input.value=value[key];field.append(input);row.append(field);
     }
-    const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區段';remove.addEventListener('click',()=>row.remove());row.append(remove);$('post-regions').append(row);
+    const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區段';remove.addEventListener('click',()=>{row.remove();updateDirtyHint();});row.append(remove);$('post-regions').append(row);
   }
   function addFade(value){
     const row=document.createElement('div');row.className='post-region-row post-fade-row';
@@ -104,13 +145,18 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const field=document.createElement('label'),type=document.createElement('select');field.textContent='類型';type.dataset.field='type';
     for(const [key,label] of [['out','淡出至 0'],['in','從 0 淡入']]){const option=document.createElement('option');option.value=key;option.textContent=label;type.append(option);}
     type.value=value.type;field.append(type);row.append(field);
-    const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區間';remove.addEventListener('click',()=>row.remove());row.append(remove);$('post-fades').append(row);
+    const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區間';remove.addEventListener('click',()=>{row.remove();updateDirtyHint();});row.append(remove);$('post-fades').append(row);
   }
   function setEffects(value){
     const recipe=vocalEffects(value);
     const {cleanup:c,pitchCorrection:p}=repairSettings(recipe);
     for(const [id,key] of [['noise','noise'],['deess','deess'],['deess-hz','deessHz'],['breath','breath']])$('post-'+id).value=c[key];
     $('post-pitch-correction').value=p.amount;$('post-pitch-target').value=p.target;$('post-pitch-speed').value=p.speedMs;$('post-pitch-vibrato').value=p.preserveVibrato?'on':'off';
+    $('post-hpf').value=recipe.hpfHz??0;
+    $('post-air').value=recipe.air??0;
+    $('post-doubler').value=recipe.doubler??0;
+    $('post-ducking').value=recipe.ducking??0;
+    $('post-normalize').checked=!!recipe.normalize;
     for(const band of ['low','mid','high'])$('post-eq-'+band).value=recipe.eq[band];
     $('post-compression').value=recipe.compression;setSpatialEffects(recipe);
     $('post-effect-regions').replaceChildren();(recipe.effectRegions??[]).forEach(addEffectRegion);
@@ -121,7 +167,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const row=document.createElement('div');row.className='post-effect-region-row';
     for(const [key,label,min,max,step] of [['start','開始（秒）',0,3600,.01],['end','結束（秒）',0,3600,.01],['reverb','殘響（%）',0,100,1],['decay','尾音（秒）',.2,10,.1],['echo','回聲（%）',0,100,1]]){
       const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.dataset.field=key;input.min=min;input.max=max;input.step=step;input.value=value[key];field.append(input);row.append(field);
-    }const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區段';remove.addEventListener('click',()=>row.remove());row.append(remove);$('post-effect-regions').append(row);
+    }const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區段';remove.addEventListener('click',()=>{row.remove();updateDirtyHint();});row.append(remove);$('post-effect-regions').append(row);
   }
   function readEffects(){
     const repair=repairSettings({cleanup:{noise:Number($('post-noise').value),deess:Number($('post-deess').value),deessHz:Number($('post-deess-hz').value),breath:Number($('post-breath').value)},pitchCorrection:{amount:Number($('post-pitch-correction').value),target:$('post-pitch-target').value,speedMs:Number($('post-pitch-speed').value),preserveVibrato:$('post-pitch-vibrato').value==='on'}});
@@ -130,7 +176,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const effectRegions=Array.from($('post-effect-regions').children,row=>Object.fromEntries(Array.from(row.querySelectorAll('input'),input=>[input.dataset.field,input.value===''?NaN:Number(input.value)])));
     const echo={amount:Number($('post-echo-amount').value),timeMs:Number($('post-echo-time').value),repeats:Number($('post-echo-repeats').value),feedback:Number($('post-echo-feedback').value),pingPong:$('post-echo-pingpong').value==='on'};
     const customEcho=echo.amount||echo.timeMs!==300||echo.repeats!==3||echo.feedback!==40||echo.pingPong;
-    return vocalEffects({...repair,eq:Object.fromEntries(['low','mid','high'].map(band=>[band,Number($('post-eq-'+band).value)])),compression:$('post-compression').value,reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},...(customEcho?{echo}:{}),effectRegions,regions,fades});
+    return vocalEffects({...repair,hpfHz:Number($('post-hpf').value),air:Number($('post-air').value),doubler:Number($('post-doubler').value),ducking:Number($('post-ducking').value),normalize:$('post-normalize').checked,eq:Object.fromEntries(['low','mid','high'].map(band=>[band,Number($('post-eq-'+band).value)])),compression:$('post-compression').value,reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},...(customEcho?{echo}:{}),effectRegions,regions,fades});
   }
   function setEdit(value){
     const edit=recordingEdit(value);
@@ -158,6 +204,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('post-reference-source').disabled=busy||!editable;
     $('post-difficulty').disabled=busy||!editable;
     $('post-softening').disabled=busy||!editable;
+    $('post-master-preset').disabled=busy||!editable;
     $('post-effects-fields').disabled=busy||!editable;
     $('post-edit-fields').disabled=busy||!editable;
     for(const key of ['start','end'])$('post-edit-'+key+'-now').disabled=busy||!editable||(!$('post-audio').getAttribute('src')&&!audition?.playing());
@@ -168,6 +215,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('post-reference-info').textContent=editable?`錄音原始基準：${referenceName(selected.post.reference)}。目前已載入：${referenceName(current)}。${referenceError||($('post-reference-source').value==='current'?'這次使用目前已載入基準，保留錄音當時的遮罩、八度與評分範圍，難度使用「評分設定」中的重新評分難度。':'這次使用錄音當時的基準；換歌曲庫版本不會自動套用。')}`:'';
     $('post-rescore').disabled=busy||!editable||!!referenceError;$('post-remix').disabled=busy||!editable;$('post-mp3').disabled=busy||!selected;
     $('post-audition-quick').disabled=busy||!editable;
+    updateDirtyHint();
   }
   function choose({preserveComparison=false}={}){
     if(preserveComparison)audition?.remember();
@@ -259,22 +307,32 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   $('post-recording').addEventListener('change',choose);
   $('score-recording').addEventListener('change',()=>{$('post-recording').value=$('score-recording').value;choose();});
   $('post-delay').addEventListener('input',()=>{$('remix-delay').value=$('post-delay').value;});
-  $('remix-delay').addEventListener('input',()=>{$('post-delay').value=$('remix-delay').value;});
+  $('remix-delay').addEventListener('input',()=>{$('post-delay').value=$('remix-delay').value;updateDirtyHint();});
   $('post-reference-source').addEventListener('change',controls);
   function volumeLabels(){
     $('post-voice-value').textContent=$('post-voice-level').value+'%';
     $('post-backing-value').textContent=$('post-backing-level').value+'%';
+    updateDirtyHint();
   }
   for(const id of ['post-voice-level','post-backing-level'])$(id).addEventListener('input',volumeLabels);
   for(const id of ['noise','deess','deess-hz','breath','pitch-correction','pitch-speed'])$('post-'+id).addEventListener('input',effectLabels);
   for(const id of ['pitch-target','pitch-vibrato'])$('post-'+id).addEventListener('change',effectLabels);
-  for(const id of ['post-eq-low','post-eq-mid','post-eq-high','post-reverb','post-reverb-decay','post-reverb-predelay','post-reverb-brightness','post-reverb-width','post-echo-amount','post-echo-time','post-echo-repeats','post-echo-feedback'])$(id).addEventListener('input',effectLabels);
+  for(const id of ['post-hpf','post-air','post-doubler','post-ducking','post-eq-low','post-eq-mid','post-eq-high','post-reverb','post-reverb-decay','post-reverb-predelay','post-reverb-brightness','post-reverb-width','post-echo-amount','post-echo-time','post-echo-repeats','post-echo-feedback'])$(id).addEventListener('input',effectLabels);
+  $('post-normalize').addEventListener('change',effectLabels);
+  $('post-master-preset').addEventListener('change',()=>{
+    const preset=studioMasterPresets[$('post-master-preset').value];if(!preset)return;
+    audition?.stop();
+    $('post-softening').value=preset.softening??'off';
+    setEffects(preset.effects);
+    $('post-audition-status').textContent=`已套用 ${$('post-ab-editor').dataset.slot.toUpperCase()} 組「${preset.label}」，可直接按「片段試聽目前設定」或與 A 組對比。`;
+  });
   $('post-reverb-space').addEventListener('change',()=>{
     const preset=reverbSpacePresets[$('post-reverb-space').value];
-    $('post-reverb-decay').value=preset.decay;$('post-reverb-predelay').value=preset.preDelayMs;effectLabels();
+    if(preset){$('post-reverb-decay').value=preset.decay;$('post-reverb-predelay').value=preset.preDelayMs;}
+    effectLabels();
   });
   $('post-echo-pingpong').addEventListener('change',effectLabels);
-  for(const id of ['post-softening','post-compression'])$(id).addEventListener('change',emotionLabels);
+  for(const id of ['post-softening','post-compression'])$(id).addEventListener('change',effectLabels);
   $('post-emotion').addEventListener('change',()=>{
     const preset=recordingEmotions[$('post-emotion').value];if(!preset)return;
     audition?.stop();
@@ -288,27 +346,29 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     audition?.stop();setSpatialEffects(scene.effects);
     $('post-audition-status').textContent=`已套用${$('post-ab-editor').dataset.slot.toUpperCase()} 組「${scene.label}」，按試聽聽取新效果；滿意後重新合成另存。`;
   });
-  $('post-effects-reset').addEventListener('click',()=>setEffects());
+  $('post-effects-reset').addEventListener('click',()=>{$('post-softening').value='off';setEffects();});
   $('post-audition-quick').addEventListener('click',()=>{$('post-audition-panel').open=true;void audition?.playCurrent();$('post-audition-panel').scrollIntoView({block:'start'});});
-  $('post-edit-reset').addEventListener('click',()=>setEdit());
-  for(const key of ['start','end'])$('post-edit-'+key+'-now').addEventListener('click',()=>{$('post-edit-'+key).value=originalPlayhead();});
+  $('post-edit-reset').addEventListener('click',()=>{setEdit();updateDirtyHint();});
+  for(const id of ['post-edit-start','post-edit-end','post-edit-fadeIn','post-edit-fadeOut'])$(id).addEventListener('input',updateDirtyHint);
+  for(const id of ['post-regions','post-fades','post-effect-regions']){$(id).addEventListener('input',updateDirtyHint);$(id).addEventListener('change',updateDirtyHint);}
+  for(const key of ['start','end'])$('post-edit-'+key+'-now').addEventListener('click',()=>{$('post-edit-'+key).value=originalPlayhead();updateDirtyHint();});
   $('post-region-add').addEventListener('click',()=>{
     if($('post-regions').children.length>=100){status('局部音量最多 100 個區段。');return;}
     const endLimit=selected?.sourceSeconds??selected?.seconds??0;
     const start=Math.min(Math.max(0,endLimit-.1),originalPlayhead());
-    addRegion({start,end:Math.min(endLimit,start+5),volume:100});
+    addRegion({start,end:Math.min(endLimit,start+5),volume:100});updateDirtyHint();
   });
   $('post-fade-add').addEventListener('click',()=>{
     const endLimit=selected?.sourceSeconds??selected?.seconds??0;
     const start=Math.min(Math.max(0,endLimit-.1),originalPlayhead());
     // alternate with the fade just before this position: after a fade-out comes a fade-in
     const before=Array.from($('post-fades').children,row=>({start:Number(row.querySelector('[data-field="start"]').value),type:row.querySelector('[data-field="type"]').value})).filter(f=>f.start<=start).sort((a,b)=>a.start-b.start).at(-1);
-    addFade({start,end:Math.min(endLimit,start+3),type:before?.type==='out'?'in':'out'});
+    addFade({start,end:Math.min(endLimit,start+3),type:before?.type==='out'?'in':'out'});updateDirtyHint();
   });
   $('post-effect-region-add').addEventListener('click',()=>{
     if($('post-effect-regions').children.length>=20){status('局部效果最多 20 個區段。');return;}
     const limit=selected?.sourceSeconds??selected?.seconds??0,start=Math.min(Math.max(0,limit-.1),originalPlayhead());
-    addEffectRegion({start,end:Math.min(limit,start+5),reverb:Number($('post-reverb').value),decay:Number($('post-reverb-decay').value),echo:Number($('post-echo-amount').value)});
+    addEffectRegion({start,end:Math.min(limit,start+5),reverb:Number($('post-reverb').value),decay:Number($('post-reverb-decay').value),echo:Number($('post-echo-amount').value)});updateDirtyHint();
   });
   $('post-rescore').addEventListener('click',()=>run(async row=>{
     const delayMs=Number($('post-delay').value);delaySeconds(delayMs);
@@ -399,7 +459,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
         const tracks=[];for(const stem of row.stems){const response=await localRequest(backingRoute(row,stem));tracks.push(await c.decodeAudioData(await response.arrayBuffer()));}previewSources.tracks=tracks;
       }finally{await c.close();}}
       const fade=Math.min(.003,(interval.end-interval.start)/4);
-      return remixRecording(previewSources.raw,solo?[]:previewSources.tracks??[],solo?{...row,mode:'voice'}:row,settings.delayMs,{...settings,edit:{...interval,fadeIn:fade,fadeOut:fade},progress:status});
+      return remixRecording(previewSources.raw,solo?[]:previewSources.tracks??[],solo?{...row,mode:'voice'}:row,settings.delayMs,{...settings,edit:{...interval,fadeIn:fade,fadeOut:fade},previewWindow:interval,progress:status});
     }
   });
   window.addEventListener('pagehide',clearAudio);

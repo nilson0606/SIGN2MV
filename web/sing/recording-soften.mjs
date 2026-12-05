@@ -24,10 +24,14 @@ export function recordingEffectsSuffix(meta) {
   const regions=Array.isArray(effects.regions)?effects.regions.filter(r=>Number.isFinite(r.volume)&&r.volume!==100):[];
   if(regions.length)parts.push(`局部音量${regions.length}段`);
   if(Array.isArray(effects.fades)&&effects.fades.length)parts.push(`淡出淡入${effects.fades.length}段`);
+  if(Number.isFinite(effects.hpfHz)&&effects.hpfHz>0)parts.push(`低切${effects.hpfHz}Hz`);
   const eq=[['low','低'],['mid','中'],['high','高']].filter(([key])=>changed(effects.eq?.[key])).map(([key,label])=>label+signed(effects.eq[key])).join('');
   if(eq)parts.push('EQ'+eq);
-  const compression={light:'輕度',medium:'中度'}[effects.compression];
+  if(Number.isFinite(effects.air)&&effects.air>0)parts.push(`空氣感${effects.air}%`);
+  const compression={light:'輕度',medium:'中度',strong:'強穩'}[effects.compression];
   if(compression)parts.push('壓縮'+compression);
+  if(Number.isFinite(effects.doubler)&&effects.doubler>0)parts.push(`加厚${effects.doubler}%`);
+  if(Number.isFinite(effects.ducking)&&effects.ducking>0)parts.push(`讓位${effects.ducking}%`);
   const repair=repairSettings(effects);
   for(const [key,label] of [['noise','降噪'],['deess','齒音'],['breath','呼吸降低']])if(repair.cleanup[key])parts.push(`${label}${repair.cleanup[key]}%`);
   if(repair.pitchCorrection.amount)parts.push(`音準修正${repair.pitchCorrection.amount}%_${repair.pitchCorrection.target==='reference'?'原唱基準':'最近半音'}`);
@@ -37,6 +41,7 @@ export function recordingEffectsSuffix(meta) {
   if(effects.reverbTone&&effects.reverbTone.width!==100)parts.push(`殘響寬度${effects.reverbTone.width}%`);
   if(effects.echo?.amount)parts.push(`回聲${effects.echo.amount}%_${effects.echo.timeMs}ms_${effects.echo.repeats}次${effects.echo.pingPong?'左右交替':''}`);
   if(effects.effectRegions?.length)parts.push(`局部效果${effects.effectRegions.length}段`);
+  if(effects.normalize)parts.push('響度標準化');
   const edit=meta.postEdit;
   if(edit?.start>0||edit?.end!=null)parts.push(`剪輯${edit.start||0}-${edit.end??'末尾'}秒`);
   if(edit?.fadeIn>0)parts.push(`淡入${edit.fadeIn}秒`);
@@ -53,9 +58,16 @@ export function vocalEffects(value={},duration=3600) {
     if(!Number.isFinite(v)||v<min||v>max)throw new Error(`${label}需介於 ${min} 與 ${max}。`);
     return v;
   };
+  const hpfRaw=value.hpfHz===undefined?0:value.hpfHz;
+  if(!Number.isFinite(hpfRaw)||(hpfRaw!==0&&(hpfRaw<50||hpfRaw>180)))throw new Error('低切頻率需為 0（關閉）或介於 50 與 180 Hz。');
+  const hpfHz=hpfRaw;
+  const air=number(value.air,0,0,100,'空氣感／臨場光澤（%）');
+  const doubler=number(value.doubler,0,0,100,'雙軌加厚（%）');
+  const ducking=number(value.ducking,0,0,100,'伴奏人聲讓位（%）');
+  const normalize=Boolean(value.normalize??false);
   const eq=Object.fromEntries(['low','mid','high'].map(band=>[band,number(value.eq?.[band],0,-12,12,'EQ（dB）')]));
   const compression=value.compression??'off';
-  if(!['off','light','medium'].includes(compression))throw new Error('無效的動態壓縮強度。');
+  if(!['off','light','medium','strong'].includes(compression))throw new Error('無效的動態壓縮強度。');
   const reverb=number(value.reverb,0,0,100,'殘響（%）');
   if(!Array.isArray(value.regions??[])||(value.regions?.length??0)>100)throw new Error('局部音量最多 100 個區段。');
   const regions=(value.regions??[]).map(r=>({start:number(r.start,NaN,0,duration,'區段開始秒數'),end:number(r.end,NaN,0,duration,'區段結束秒數'),volume:number(r.volume,100,0,200,'區段音量（%）')})).sort((a,b)=>a.start-b.start);
@@ -71,7 +83,7 @@ export function vocalEffects(value={},duration=3600) {
     return {start:number(f.start,NaN,0,duration,'淡出／淡入開始秒數'),end:number(f.end,NaN,0,duration,'淡出／淡入結束秒數'),type:f.type};
   }).sort((a,b)=>a.start-b.start);
   for(let i=0;i<fades.length;i++){
-    if(fades[i].end<=fades[i].start)throw Error('人聲淡出／淡入的結束時間必須晚於開始時間。');
+    if(fades[i].end<=fades[i].start)throw new Error('人聲淡出／淡入的結束時間必須晚於開始時間。');
     if(i&&fades[i].start<fades[i-1].end)throw Error('人聲淡出／淡入的區間不可重疊，請調整開始／結束時間。');
     if(i&&fades[i].type===fades[i-1].type)throw Error(fades[i].type==='out'?'人聲已經淡出到 0，下一個區間要用「從 0 淡入」。':'人聲已經淡入，下一個區間要用「淡出至 0」。');
   }
@@ -83,7 +95,11 @@ export function vocalEffects(value={},duration=3600) {
   if(!Array.isArray(value.effectRegions??[])||(value.effectRegions?.length??0)>20)throw Error('局部效果最多 20 個區段。');
   const effectRegions=(value.effectRegions??[]).map(r=>({start:number(r.start,NaN,0,duration,'效果開始秒數'),end:number(r.end,NaN,0,duration,'效果結束秒數'),reverb:number(r.reverb,reverb,0,100,'區段殘響（%）'),echo:number(r.echo,echo.amount,0,100,'區段回聲（%）'),decay:number(r.decay,profile.decay,.2,10,'區段尾音（秒）')})).sort((a,b)=>a.start-b.start);
   for(let i=0;i<effectRegions.length;i++)if(effectRegions[i].end<=effectRegions[i].start||(i&&effectRegions[i].start<effectRegions[i-1].end))throw Error('局部效果結束需晚於開始，且區段不可重疊。');
-  return {version:1,eq,compression,reverb,regions,...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(value.echo||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{})};
+  return {
+    version:1,eq,compression,reverb,regions,
+    ...(hpfHz?{hpfHz}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(normalize?{normalize:true}:{}),
+    ...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(value.echo||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{}),
+  };
 }
 // Equal-power curve (sine/cosine): sounds even all the way down, unlike a straight line that seems to drop off at the end.
 function fadeCurve(type,points=128){
@@ -105,15 +121,16 @@ export const reverbSpacePresets={
   room:{label:'房間',decay:.6,preDelayMs:10,damping:6000,help:'緊密、短尾，帶少量近牆反射，增加自然空間感。'},
   hall:{label:'大廳',decay:1.8,preDelayMs:25,damping:4000,help:'寬廣、柔和，尾音逐漸鋪開，適合抒情歌。'},
   plate:{label:'板式',decay:1.2,preDelayMs:15,damping:7000,help:'明亮、密集，尾音較快出現，讓人聲多一層光澤。'},
-  studio:{label:'錄音室',decay:.4,preDelayMs:4,damping:3500,attack:.002,reflections:[[.006,5],[.012,-3],[.019,2]],spread:.0007,help:'貼近、柔暗的短尾，空間感收斂，保留清楚咬字。'},
+  studio:{label:'錄音室',decay:.4,preDelayMs:4,damping:3800,attack:.002,reflections:[[.006,5],[.012,-3],[.019,2]],spread:.0007,help:'貼近、溫暖短尾，空間感收斂，保留清楚咬字。'},
   chamber:{label:'小室',decay:1.1,preDelayMs:12,damping:5200,attack:.012,reflections:[[.017,3],[.031,-2.4],[.053,1.8],[.071,-1]],spread:.002,help:'溫暖、緊湊，密集反射讓歌聲較厚實。'},
-  church:{label:'教堂',decay:4.2,preDelayMs:45,damping:3200,attack:.09,reflections:[[.065,1.5],[.113,-1.2],[.19,.8]],spread:.007,help:'柔暗、緩慢鋪開的長尾，適合拉長音與莊嚴感。'},
+  church:{label:'教堂',decay:4.2,preDelayMs:45,damping:3400,attack:.09,reflections:[[.065,1.5],[.113,-1.2],[.19,.8]],spread:.007,help:'柔和、緩慢鋪開的長尾，適合拉長音與莊嚴感。'},
   arena:{label:'體育館',decay:3.2,preDelayMs:65,damping:4300,attack:.045,reflections:[[.06,4],[.12,-3],[.21,2.5],[.32,-1.8]],spread:.011,help:'開闊、遠距，較晚的反射群帶出大型場地感。'},
   tunnel:{label:'隧道',decay:2.6,preDelayMs:35,damping:4600,attack:.005,pulse:.11,reflections:[[.11,3],[.22,-2],[.33,1.4]],spread:.004,help:'規律的一波波反射，能聽到沿著長通道延伸的尾音。'},
   cave:{label:'洞穴',decay:3,preDelayMs:55,damping:2100,attack:.03,reflections:[[.035,3],[.098,-2.5],[.176,2],[.29,-1.6],[.42,1]],spread:.009,help:'低沉、幽暗，不規則反射帶出深處回應的感覺。'},
   bathroom:{label:'浴室',decay:.7,preDelayMs:5,damping:8500,attack:.001,reflections:[[.004,6],[.009,-5],[.016,4],[.022,-3],[.033,2]],spread:.0005,help:'明亮、貼近硬牆，短促反射密集，適合聽鮮明的空間效果。'},
-  dream:{label:'夢幻空間',decay:3.6,preDelayMs:80,damping:6000,attack:.22,bloom:true,reflections:[],spread:0,help:'尾音慢慢浮起、綿長散開，營造漂浮感；不會改變音高。'}
+  dream:{label:'夢幻空間',decay:3.6,preDelayMs:80,damping:5600,attack:.22,bloom:true,reflections:[],spread:0,help:'尾音慢慢浮起、綿長散開，營造漂浮感；不會改變音高。'}
 };
+export const curatedReverbSpaces=['studio','room','plate','hall','church','dream'];
 export const reverbSpaces=Object.fromEntries(Object.entries(reverbSpacePresets).map(([key,value])=>[key,value.label]));
 export function reverbProfile(value={}){
   const {space='classic',decay=.8,preDelayMs=15}=value;
@@ -131,92 +148,151 @@ export function effectsDuration(recipe){
 export function reverbImpulse(context,recipe){
   const r=reverbProfile(recipe.reverbOptions),legacy=!recipe.reverbOptions;
   const character=reverbSpacePresets[r.space],extended=character.attack!==undefined;
-  const impulse=context.createBuffer(2,Math.ceil(context.sampleRate*reverbDuration(recipe)),context.sampleRate);
-  const first=Math.floor(context.sampleRate*r.preDelayMs/1000);let seed=19237;
+  const rate=context.sampleRate,impulse=context.createBuffer(2,Math.ceil(rate*reverbDuration(recipe)),rate);
+  const first=Math.floor(rate*r.preDelayMs/1000),brightMul=2**((recipe.reverbTone?.brightness??0)/80);
+  let seed=19237;
   for(let c=0;c<2;c++){
-    const data=impulse.getChannelData(c);let energy=0;
+    const data=impulse.getChannelData(c);let energy=0,lp=0;
     for(let i=first;i<data.length;i++){
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const t=(i-first)/context.sampleRate;
+      const t=(i-first)/rate,frac=Math.min(1,t/Math.max(.2,r.decay));
       const attack=r.space==='hall'?1-Math.exp(-t/.025):r.space==='plate'?1-Math.exp(-t/.004):extended?1-Math.exp(-t/character.attack):1;
-      data[i]=(seed/2147483648-1)*Math.exp(character.bloom?-7*(t/r.decay)**1.5:legacy?-7*i/data.length:-7*t/r.decay)*attack;
+      const raw=(seed/2147483648-1)*Math.exp(character.bloom?-7*(t/r.decay)**1.5:legacy?-7*i/data.length:-7*t/r.decay)*attack;
+      // Air absorption & wall damping: high frequencies decay smoothly faster than low-mid warmth.
+      const cut=Math.min(rate*.42,Math.max(450,character.damping*brightMul*(1.35-.95*frac)));
+      const a=1-Math.exp(-2*Math.PI*cut/rate);
+      lp+=a*(raw-lp);
+      data[i]=lp;
       if(character.pulse){const phase=t%(character.pulse+c*.006);data[i]*=.12+.88*Math.exp(-(((phase-.015)/.01)**2));}
     }
-    if(r.space==='room')for(const [time,level] of [[.011,.65],[.027,-.4],[.043,.3]]){const at=first+Math.round((time+c*.002)*context.sampleRate);if(at<data.length)data[at]+=level*Math.sqrt(context.sampleRate/48000);}
-    // New spaces use their own early reflection pattern and a smooth ending.
-    // The existing four impulse paths above remain unchanged for saved recordings.
+    if(r.space==='room')for(const [time,level] of [[.011,.65],[.027,-.4],[.043,.3]]){const at=first+Math.round((time+c*.002)*rate);if(at<data.length)data[at]+=level*Math.sqrt(rate/48000);}
     if(extended){
-      for(const [time,level] of character.reflections){const offset=time+c*character.spread;if(offset>=r.decay)continue;const at=first+Math.round(offset*context.sampleRate);if(at<data.length)data[at]+=level*Math.exp(-3*offset/r.decay)*Math.sqrt(context.sampleRate/48000);}
-      const fade=Math.max(1,Math.round(Math.min(.02,r.decay/10)*context.sampleRate));
+      for(const [time,level] of character.reflections){const offset=time+c*character.spread;if(offset>=r.decay)continue;const at=first+Math.round(offset*rate);if(at<data.length)data[at]+=level*Math.exp(-3*offset/r.decay)*Math.sqrt(rate/48000);}
+      const fade=Math.max(1,Math.round(Math.min(.02,r.decay/10)*rate));
       for(let i=Math.max(first,data.length-fade);i<data.length;i++)data[i]*=Math.sin((data.length-1-i)/fade*Math.PI/2)**2;
     }
     for(const sample of data)energy+=sample*sample;
-    const scale=.65/Math.sqrt(energy||1);for(let i=0;i<data.length;i++)data[i]*=scale;
+    // Perceptual decay compensation so long spaces (hall/church/dream) keep clear presence against short rooms.
+    const scale=(.48*Math.pow(Math.max(.4,r.decay)/1.2,.35))/Math.sqrt(energy||1);
+    for(let i=0;i<data.length;i++)data[i]*=scale;
   }
   const width=(recipe.reverbTone?.width??100)/100;
   if(width!==1){const left=impulse.getChannelData(0),right=impulse.getChannelData(1);for(let i=0;i<left.length;i++){const mid=(left[i]+right[i])/2,side=(left[i]-right[i])/2*width;left[i]=mid+side;right[i]=mid-side;}}
   return impulse;
 }
-export function processedVoice(context,source,recipe) {
+function warmSaturationCurve(){
+  return Float32Array.from({length:2049},(_,i)=>{const x=i/1024-1;return Math.tanh(1.6*x+.12*x*x)/Math.tanh(1.6);});
+}
+export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=Infinity}={}){
   const nodes=[];let output=source;
   const append=node=>{output.connect(node);nodes.push(node);output=node;};
-  for(const [band,type,frequency] of [['low','lowshelf',200],['mid','peaking',1500],['high','highshelf',5000]]){
+  if(recipe.hpfHz){
+    const freq=Math.min(recipe.hpfHz,context.sampleRate*.45);
+    for(let k=0;k<2;k++){const hpf=context.createBiquadFilter();hpf.type='highpass';hpf.frequency.value=freq;hpf.Q.value=Math.SQRT1_2;append(hpf);}
+  }
+  for(const [band,type,frequency,q] of [['low','lowshelf',180,.75],['mid','peaking',1800,.9],['high','highshelf',5500,.75]]){
     if(!recipe.eq[band])continue;
-    const filter=context.createBiquadFilter();filter.type=type;filter.frequency.value=Math.min(frequency,context.sampleRate*.45);filter.Q.value=.8;filter.gain.value=recipe.eq[band];append(filter);
+    const filter=context.createBiquadFilter();filter.type=type;filter.frequency.value=Math.min(frequency,context.sampleRate*.45);filter.Q.value=q;filter.gain.value=recipe.eq[band];append(filter);
+  }
+  if(recipe.air){
+    const wetRatio=recipe.air/100;
+    const sum=context.createGain(),dry=context.createGain(),shaper=context.createWaveShaper(),satGain=context.createGain(),dcBlock=context.createBiquadFilter(),shelf=context.createBiquadFilter();
+    shaper.curve=warmSaturationCurve();shaper.oversample='4x';satGain.gain.value=.18*wetRatio;dry.gain.value=1-.06*wetRatio;
+    dcBlock.type='highpass';dcBlock.frequency.value=25;dcBlock.Q.value=Math.SQRT1_2;
+    shelf.type='highshelf';shelf.frequency.value=Math.min(10000,context.sampleRate*.44);shelf.gain.value=5.5*wetRatio;
+    output.connect(dry);dry.connect(sum);output.connect(shaper);shaper.connect(satGain);satGain.connect(sum);sum.connect(dcBlock);dcBlock.connect(shelf);
+    nodes.push(dry,shaper,satGain,sum,dcBlock,shelf);output=shelf;
   }
   if(recipe.compression!=='off'){
-    const compressor=context.createDynamicsCompressor(),medium=recipe.compression==='medium';
-    compressor.threshold.value=medium?-24:-18;compressor.knee.value=12;compressor.ratio.value=medium?3:2;compressor.attack.value=.015;compressor.release.value=.18;append(compressor);
-    const makeup=context.createGain();makeup.gain.value=10**((medium?3:2)/20);append(makeup);
+    const compPresets={light:{t:-24,r:2.5,m:2.5},medium:{t:-28,r:4,m:4.5},strong:{t:-32,r:6,m:6.5}};
+    const cp=compPresets[recipe.compression]??compPresets.light;
+    const compressor=context.createDynamicsCompressor();
+    compressor.threshold.value=cp.t;compressor.knee.value=12;compressor.ratio.value=cp.r;compressor.attack.value=.012;compressor.release.value=.16;append(compressor);
+    const makeup=context.createGain();makeup.gain.value=10**(cp.m/20);append(makeup);
+  }
+  if(recipe.doubler){
+    const wetGain=.36*(recipe.doubler/100);
+    const sum=context.createGain(),hp=context.createBiquadFilter(),lp=context.createBiquadFilter();
+    hp.type='highpass';hp.frequency.value=300;lp.type='lowpass';lp.frequency.value=Math.min(6000,context.sampleRate*.44);
+    output.connect(sum);output.connect(hp);hp.connect(lp);nodes.push(sum,hp,lp);
+    for(const [sec,panVal] of [[.013,-.75],[.021,.75]]){
+      const del=context.createDelay(1),g=context.createGain(),pan=context.createStereoPanner();
+      del.delayTime.value=sec;g.gain.value=wetGain;pan.pan.value=panVal;
+      lp.connect(del);del.connect(g);g.connect(pan);pan.connect(sum);
+      nodes.push(del,g,pan);
+    }
+    output=sum;
   }
   if(recipe.regions.length){
-    const local=context.createGain();local.gain.value=1;
-    for(const r of recipe.regions){
-      const fade=Math.min(.01,(r.end-r.start)/3),target=r.volume/100;
-      local.gain.setValueAtTime(r.start===0?target:1,r.start);
-      local.gain.linearRampToValueAtTime(target,r.start+fade);
-      local.gain.setValueAtTime(target,r.end-fade);
-      local.gain.linearRampToValueAtTime(1,r.end);
+    const local=context.createGain();
+    const initial=recipe.regions.find(r=>timeOffset>=r.start&&timeOffset<r.end);
+    local.gain.setValueAtTime(initial?initial.volume/100:1,0);
+    for(let i=0;i<recipe.regions.length;i++){
+      const r=recipe.regions[i];
+      if(r.end<=timeOffset||r.start>=endLimit)continue;
+      const rs=r.start-timeOffset,re=r.end-timeOffset,fade=Math.min(.01,(r.end-r.start)/3),target=r.volume/100;
+      if(rs>=0){local.gain.setValueAtTime(i>0&&Math.abs(recipe.regions[i-1].end-r.start)<1e-6?recipe.regions[i-1].volume/100:1,rs);local.gain.linearRampToValueAtTime(target,rs+fade);}
+      if(r.end<endLimit){const nxt=recipe.regions[i+1],touching=nxt&&Math.abs(nxt.start-r.end)<1e-6;if(!touching){local.gain.setValueAtTime(target,Math.max(0,re-fade));local.gain.linearRampToValueAtTime(1,re);}}
     }
     append(local);
   }
   if(recipe.fades?.length){
     const fade=context.createGain();
-    if(recipe.fades[0].start>0)fade.gain.setValueAtTime(recipe.fades[0].type==='in'?0:1,0);
-    for(const f of recipe.fades)fade.gain.setValueCurveAtTime(fadeCurve(f.type),f.start,f.end-f.start);
+    fade.gain.setValueAtTime(fadeLevel(recipe.fades,timeOffset),0);
+    for(const f of recipe.fades){
+      if(f.end<=timeOffset||f.start>=endLimit)continue;
+      if(f.start>=timeOffset){fade.gain.setValueCurveAtTime(fadeCurve(f.type),f.start-timeOffset,f.end-f.start);continue;}
+      const sub=Float32Array.from({length:64},(_,i)=>fadeLevel([f],timeOffset+(f.end-timeOffset)*i/63));
+      fade.gain.setValueCurveAtTime(sub,0,f.end-timeOffset);
+    }
     append(fade);
   }
-  const sections=recipe.effectRegions??[];
-  if(recipe.reverb||recipe.echo?.amount||sections.some(r=>r.reverb||r.echo)){
-    const dry=output,sum=context.createGain();dry.connect(sum);nodes.push(sum);
-    // Gate sends, not returns: a phrase's tail continues naturally after its end.
-    function send(region){
-      if(!sections.length)return dry;
-      const gain=context.createGain();gain.gain.value=region?0:1;dry.connect(gain);nodes.push(gain);
-      for(const r of region?[region]:sections){const fade=Math.min(.01,(r.end-r.start)/3),inside=region?1:0,outside=1-inside;
-        gain.gain.setValueAtTime(r.start===0?inside:outside,r.start);gain.gain.linearRampToValueAtTime(inside,r.start+fade);gain.gain.setValueAtTime(inside,r.end-fade);gain.gain.linearRampToValueAtTime(outside,r.end);
-      }return gain;
-    }
-    function addEffects(input,settings){
-      if(settings.reverb){
-        const convolver=context.createConvolver(),wet=context.createGain(),damping=context.createBiquadFilter();
-        convolver.normalize=false;convolver.buffer=reverbImpulse(context,settings);wet.gain.value=settings.reverb/100;
-        const space=reverbProfile(settings.reverbOptions).space;
-        damping.type='lowpass';damping.frequency.value=Math.min(reverbSpacePresets[space].damping*2**((settings.reverbTone?.brightness??0)/50),context.sampleRate*.45);
-        input.connect(convolver);convolver.connect(damping);damping.connect(wet);wet.connect(sum);nodes.push(convolver,damping,wet);
-      }
-      const echo=settings.echo;
-      if(echo?.amount)for(let k=1;k<=echo.repeats;k++){
-        const delay=context.createDelay(8),gain=context.createGain();delay.delayTime.value=k*echo.timeMs/1000;gain.gain.value=echo.amount/100*(echo.feedback/100)**(k-1);
-        input.connect(delay);delay.connect(gain);nodes.push(delay,gain);
-        if(echo.pingPong){const pan=context.createStereoPanner();pan.pan.value=k%2?-.8:.8;gain.connect(pan);pan.connect(sum);nodes.push(pan);}else gain.connect(sum);
-      }
-    }
-    if(recipe.reverb||recipe.echo?.amount)addEffects(send(),recipe);
-    for(const r of sections)if(r.reverb||r.echo)addEffects(send(r),{...recipe,reverb:r.reverb,reverbOptions:{...reverbProfile(recipe.reverbOptions),decay:r.decay},echo:{...recipe.echo,amount:r.echo}});
-    output=sum;
-  }
   return {output,disconnect(){source.disconnect();for(const node of nodes)node.disconnect();}};
+}
+export function attachSpatialEffects(context,source,destination,recipe,{timeOffset=0,endLimit=Infinity}={}){
+  const nodes=[],sections=recipe.effectRegions??[];
+  if(!recipe.reverb&&!recipe.echo?.amount&&!sections.some(r=>r.reverb||r.echo))return {disconnect(){}};
+  // Abbey Road 250 Hz high-pass ahead of reverb removes vocal mud before spatial generation.
+  function send(region){
+    if(!sections.length)return source;
+    const gain=context.createGain();
+    const activeOutside=!region&&!sections.some(r=>timeOffset>=r.start&&timeOffset<r.end);
+    const activeInside=region&&timeOffset>=region.start&&timeOffset<region.end;
+    gain.gain.setValueAtTime((region?activeInside:activeOutside)?1:0,0);
+    source.connect(gain);nodes.push(gain);
+    for(const r of region?[region]:sections){
+      if(r.end<=timeOffset||r.start>=endLimit)continue;
+      const fade=Math.min(.01,(r.end-r.start)/3),inside=region?1:0,outside=1-inside,rs=r.start-timeOffset,re=r.end-timeOffset;
+      if(rs>=0){gain.gain.setValueAtTime(outside,rs);gain.gain.linearRampToValueAtTime(inside,rs+fade);}
+      if(r.end<endLimit){gain.gain.setValueAtTime(inside,Math.max(0,re-fade));gain.gain.linearRampToValueAtTime(outside,re);}
+    }
+    return gain;
+  }
+  function addEffects(input,settings){
+    if(settings.reverb){
+      const convolver=context.createConvolver(),hpf=context.createBiquadFilter(),wet=context.createGain(),damping=context.createBiquadFilter();
+      hpf.type='highpass';hpf.frequency.value=250;hpf.Q.value=.707;
+      convolver.normalize=false;convolver.buffer=reverbImpulse(context,settings);wet.gain.value=settings.reverb/100;
+      const space=reverbProfile(settings.reverbOptions).space;
+      damping.type='lowpass';damping.frequency.value=Math.min(reverbSpacePresets[space].damping*2**((settings.reverbTone?.brightness??0)/50),context.sampleRate*.45);
+      input.connect(hpf);hpf.connect(convolver);convolver.connect(damping);damping.connect(wet);wet.connect(destination);
+      nodes.push(hpf,convolver,damping,wet);
+    }
+    const echo=settings.echo;
+    if(echo?.amount)for(let k=1;k<=echo.repeats;k++){
+      const delay=context.createDelay(8),gain=context.createGain();delay.delayTime.value=k*echo.timeMs/1000;gain.gain.value=echo.amount/100*(echo.feedback/100)**(k-1);
+      input.connect(delay);delay.connect(gain);nodes.push(delay,gain);
+      if(echo.pingPong){const pan=context.createStereoPanner();pan.pan.value=k%2?-.8:.8;gain.connect(pan);pan.connect(destination);nodes.push(pan);}else gain.connect(destination);
+    }
+  }
+  if(recipe.reverb||recipe.echo?.amount)addEffects(send(),recipe);
+  for(const r of sections)if(r.reverb||r.echo)addEffects(send(r),{...recipe,reverb:r.reverb,reverbOptions:{...reverbProfile(recipe.reverbOptions),decay:r.decay},echo:{...recipe.echo,amount:r.echo}});
+  return {disconnect(){for(const node of nodes)node.disconnect();}};
+}
+export function processedVoice(context,source,recipe){
+  const dry=processedVoiceDry(context,source,recipe),sum=context.createGain();dry.output.connect(sum);
+  const spatial=attachSpatialEffects(context,dry.output,sum,recipe);
+  return {output:sum,disconnect(){dry.disconnect();spatial.disconnect();sum.disconnect();}};
 }
 export async function softenedVoice(context,source,raw,placement,strength='off') {
   const profile=softeningProfile(strength);

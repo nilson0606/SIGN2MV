@@ -42,7 +42,7 @@ export function analyzeRepairVoice(channels,rate,progress=()=>{}){
     if(rms>.002){fft.run(re,im);for(let i=0;i<n;i++){re[i]=re[i]**2+im[i]**2;im[i]=0;}fft.run(re,im,true);
       let sum=0;const min=Math.max(2,Math.floor(analysisRate/1100)),max=Math.min(diff.length-2,size/2);
       for(let lag=1;lag<=max;lag++){const d=Math.max(0,energy[size-lag]+energy[size]-energy[lag]-2*re[lag]);sum+=d;diff[lag]=sum?d*lag/sum:1;}
-      for(let lag=min;lag<max-1;lag++)if(diff[lag]<.18){while(lag+1<max&&diff[lag+1]<diff[lag])lag++;const den=2*(2*diff[lag]-diff[lag-1]-diff[lag+1]),period=lag+(den?(diff[lag+1]-diff[lag-1])/den:0);hz=analysisRate/period;confidence=1-diff[lag];break;}
+      for(let lag=min;lag<max-1;lag++)if(diff[lag]<.24){while(lag+1<max&&diff[lag+1]<diff[lag])lag++;const den=2*(2*diff[lag]-diff[lag-1]-diff[lag+1]),period=lag+(den?(diff[lag+1]-diff[lag-1])/den:0);hz=analysisRate/period;confidence=1-diff[lag];break;}
     }
     const at=center*stride,half=Math.round(rate*.01);let total=0,mid=0,high=0,count=0;
     for(let i=Math.max(0,at-half);i<Math.min(raw.length,at+half);i++){total+=raw[i]**2;mid+=(bandHigh[i]-bandLow[i])**2;high+=(raw[i]-bandHigh[i])**2;count++;}
@@ -61,19 +61,26 @@ function referenceNote(meta,offset,shift,actual){
   const note=midi(hz);return note+12*Math.round((actual-note)/12);
 }
 export function correctionCurve(analysis,settings,meta={},shift=0){
-  const {frames,hop}=analysis,{amount,target,speedMs,preserveVibrato}=settings,curve=new Float32Array(frames.length);let base=null,note=null,correction=0;
+  const {frames,hop}=analysis,{amount,target,speedMs,preserveVibrato}=settings,curve=new Float32Array(frames.length);let base=null,note=null,correction=0,unvoicedRun=0;
   if(amount&&target==='reference')referenceNote(meta,0,shift,69);
   for(let i=0;i<frames.length;i++){
-    const f=frames[i];if(!f.hz||f.confidence<.82){base=null;note=null;correction=0;continue;}
+    const f=frames[i];
+    if(!f.hz||f.confidence<.76){
+      unvoicedRun++;
+      if(unvoicedRun<=2&&base!==null){correction*=Math.exp(-hop/.08);curve[i]=correction;}
+      else{base=null;note=null;correction=0;}
+      continue;
+    }
+    unvoicedRun=0;
     const actual=midi(f.hz);
     if(base===null||Math.abs(actual-base)>.8)base=actual;else base+=(actual-base)*(1-Math.exp(-hop/.22));
     const detected=preserveVibrato?base:actual;
     if(note===null||Math.abs(detected-note)>.65)note=Math.round(detected);
     const wanted=target==='reference'?referenceNote(meta,f.time,shift,actual):note;
-    if(wanted===null){correction=0;continue;}
+    if(wanted===null){correction*=Math.exp(-hop/.08);curve[i]=correction;continue;}
     const difference=(wanted-detected)*100;
     // Correct drift, never infer an octave or turn a different melody into this one.
-    if(Math.abs(difference)>(target==='reference'?200:65)){correction=0;continue;}
+    if(Math.abs(difference)>(target==='reference'?200:65)){correction*=Math.exp(-hop/.08);curve[i]=correction;continue;}
     const desired=difference*amount/100;
     correction+=(desired-correction)*(1-Math.exp(-hop/(speedMs/1000)));
     curve[i]=correction;
@@ -83,22 +90,39 @@ export function correctionCurve(analysis,settings,meta={},shift=0){
 function correctPitch(channels,rate,analysis,settings,meta,shift,progress){
   const curve=correctionCurve(analysis,settings,meta,shift),{frames,hop}=analysis,n=channels[0].length;
   if(!curve.some(x=>Math.abs(x)>1))return channels;
-  const guide=lowpass(dominantChannel(channels),rate,1500),marks=[];let at=0;
-  while(at<n){const f=frames[Math.min(frames.length-1,Math.round(at/rate/hop))];if(!f?.hz){at+=Math.round(hop*rate);continue;}const period=rate/f.hz,radius=period*.3;let peak=Math.max(0,Math.round(at-radius)),max=-Infinity;for(let i=peak;i<Math.min(n,at+radius);i++)if(guide[i]>max){max=guide[i];peak=i;}if(!marks.length||peak>marks.at(-1).at)marks.push({at:peak,period});at=Math.max(at+period,peak+period);}
+  const guide=lowpass(dominantChannel(channels),rate,1500),marks=[];let at=0,prevAt=-1;
+  while(at<n){const f=frames[Math.min(frames.length-1,Math.round(at/rate/hop))];if(!f?.hz){at+=Math.round(hop*rate);prevAt=-1;continue;}const period=rate/f.hz,radius=period*.3;let peak=Math.max(0,Math.round(at-radius)),max=-Infinity;for(let i=peak;i<Math.min(n,at+radius);i++)if(guide[i]>max){max=guide[i];peak=i;}if(!marks.length||peak>marks.at(-1).at)marks.push({at:peak,period});const nextAt=peak+period;at=prevAt>=0?Math.max(nextAt,prevAt+period*.45):nextAt;prevAt=peak;}
   if(marks.length<3)return channels;
   const out=channels.map(()=>new Float32Array(n)),weights=new Float32Array(n);let cursor=0,position=marks[0].at,grains=0;
   while(position<n){
     while(cursor+1<marks.length&&Math.abs(marks[cursor+1].at-position)<Math.abs(marks[cursor].at-position))cursor++;
     const mark=marks[cursor],fi=position/rate/hop,index=clamp(Math.round(fi),0,frames.length-1),f=frames[index],cents=sample(curve,fi);
-    if(!f?.hz||Math.abs(mark.at-position)>mark.period*2){position+=Math.round(hop*rate);continue;}
+    if(!f?.hz||Math.abs(mark.at-position)>mark.period*2){
+      while(cursor<marks.length&&marks[cursor].at<=position)cursor++;
+      if(cursor>=marks.length)break;
+      position=marks[cursor].at;continue;
+    }
     const radius=Math.round(mark.period),center=Math.round(position);
     for(let j=-radius;j<=radius;j++){const dest=center+j,src=mark.at+j;if(dest<0||dest>=n||src<0||src>=n)continue;const w=.5+.5*Math.cos(Math.PI*j/radius);weights[dest]+=w;for(let c=0;c<channels.length;c++)out[c][dest]+=channels[c][src]*w;}
-    position+=rate/frequency(midi(f.hz)+cents/100);
+    position+=Math.abs(cents)<1.5?mark.period+(mark.at-position)*.25:rate/frequency(midi(f.hz)+cents/100);
     if(++grains%20000===0)progress('修正音準',Math.round(position/n*100));
   }
-  const active=Float32Array.from(curve,(x,i)=>Math.abs(x)>1&&frames[i].hz?1:0),smooth=new Float32Array(n);let blend=0;const alpha=1-Math.exp(-1/(rate*.012));
-  for(let i=0;i<n;i++){blend+=(sample(active,i/rate/hop)-blend)*alpha;smooth[i]=weights[i]>.15?blend:0;}
-  for(let c=0;c<out.length;c++)for(let i=0;i<n;i++)out[c][i]=channels[c][i]*(1-smooth[i])+(weights[i]>.15?out[c][i]/weights[i]:0)*smooth[i];
+  const half=Math.max(8,Math.round(rate*.0075)),fadeLen=half*2,winLen=half*2+1;
+  const valid=new Uint8Array(n),runFwd=new Int32Array(n),eroded=new Uint8Array(n),pref=new Int32Array(n+1);
+  for(let i=0;i<n;i++){
+    const v=weights[i]>.3&&Math.abs(sample(curve,i/rate/hop))>1.5?1:0;
+    valid[i]=v;runFwd[i]=v?(i?runFwd[i-1]+1:1):0;
+  }
+  for(let i=n-1,bwd=0;i>=0;i--){
+    bwd=valid[i]?bwd+1:0;
+    eroded[i]=runFwd[i]>fadeLen&&bwd>fadeLen?1:0;
+  }
+  for(let i=0;i<n;i++)pref[i+1]=pref[i]+eroded[i];
+  for(let i=0;i<n;i++){
+    const avg=(pref[Math.min(n,i+half+1)]-pref[Math.max(0,i-half)])/winLen;
+    const s=avg>0?.5-.5*Math.cos(Math.PI*avg):0;
+    for(let c=0;c<out.length;c++)out[c][i]=s>0?channels[c][i]*(1-s)+(out[c][i]/weights[i])*s:channels[c][i];
+  }
   return out;
 }
 function breathCurve(analysis,amount){
@@ -115,21 +139,48 @@ function reduceBreaths(channels,rate,analysis,amount){
   for(let i=0;i<out[0].length;i++){const target=sample(curve,Math.min(curve.length-1,i/rate/analysis.hop)),tau=target<gain?.015:.07;gain+=(target-gain)*(1-Math.exp(-1/(rate*tau)));for(let c=0;c<out.length;c++)out[c][i]=channels[c][i]*gain;}return out;
 }
 function spectralCleanup(channels,rate,analysis,settings,progress){
-  const n=2048,hop=512,bins=n/2+1,fft=new FFT(n),win=Float64Array.from({length:n},(_,i)=>Math.sin(Math.PI*(i+.5)/n)),re=channels.map(()=>new Float64Array(n)),im=channels.map(()=>new Float64Array(n)),power=new Float64Array(bins),noise=new Float64Array(bins),gain=new Float64Array(bins).fill(1),length=channels[0].length;
+  const n=2048,hop=512,bins=n/2+1,fft=new FFT(n),win=Float64Array.from({length:n},(_,i)=>Math.sin(Math.PI*(i+.5)/n)),re=channels.map(()=>new Float64Array(n)),im=channels.map(()=>new Float64Array(n)),power=new Float64Array(bins),noise=new Float64Array(bins),gain=new Float64Array(bins).fill(1),prevGain=new Float64Array(bins).fill(1),prevPostSnr=new Float64Array(bins).fill(1),cleanBuf=new Float64Array(bins),length=channels[0].length;
   const frameAt=center=>{power.fill(0);for(let c=0;c<channels.length;c++){im[c].fill(0);for(let j=0;j<n;j++)re[c][j]=(channels[c][center+j-n/2]??0)*win[j];fft.run(re[c],im[c]);for(let k=0;k<bins;k++)power[k]+=(re[c][k]**2+im[c][k]**2)/channels.length;}};
   const voiceLevel=median(analysis.frames.filter(f=>f.hz).map(f=>f.rms));
-  let candidates=analysis.frames.filter(f=>!f.hz&&f.rms>.000001&&(!voiceLevel||f.rms<voiceLevel*.35)).sort((a,b)=>a.rms-b.rms);
-  candidates=candidates.slice(0,Math.min(128,Math.max(1,Math.ceil(candidates.length*.2))));
+  // Ignore digital-silence frames (e.g. muted gaps / start preroll) so they never collapse noise floor to 0.
+  let pool=analysis.frames.filter(f=>!f.hz&&f.rms>3e-4&&(!voiceLevel||f.rms<voiceLevel*.35));
+  if(!pool.length)pool=analysis.frames.filter(f=>!f.hz&&f.rms>3e-5&&(!voiceLevel||f.rms<voiceLevel*.35));
+  pool.sort((a,b)=>a.rms-b.rms);
+  const lo=Math.floor(pool.length*.2),hi=Math.max(lo+1,Math.ceil(pool.length*.7)),bandPool=pool.slice(lo,hi);
+  const maxSamples=96,stride=Math.max(1,Math.floor(bandPool.length/maxSamples));
+  const candidates=[];for(let i=0;i<bandPool.length&&candidates.length<maxSamples;i+=stride)candidates.push(bandPool[i]);
   if(!candidates.length&&!settings.deess)return {channels,noiseLearned:false};
-  if(settings.noise)for(const f of candidates){frameAt(Math.round(f.time*rate));for(let k=0;k<bins;k++)noise[k]+=power[k]/candidates.length;}
-  const out=channels.map(()=>new Float32Array(length)),weights=new Float32Array(length),floor=10**(-18*settings.noise/100/20),deessHz=Math.min(settings.deessHz,rate*.42);let highGain=1,count=0;
+  if(settings.noise&&candidates.length){
+    const perBin=Array.from({length:bins},()=>[]);
+    for(const f of candidates){frameAt(Math.round(f.time*rate));for(let k=0;k<bins;k++)perBin[k].push(power[k]);}
+    for(let k=0;k<bins;k++)noise[k]=median(perBin[k]);
+  }
+  const out=channels.map(()=>new Float32Array(length)),weights=new Float32Array(length),floor=10**(-22*settings.noise/100/20),overSub=1+1.4*(settings.noise/100),deessHz=Math.min(settings.deessHz,rate*.42);
+  let highGain=1,count=0;
+  const binHz=rate/n,bodyMin=Math.max(1,Math.floor(150/binHz)),bodyMax=Math.min(bins-1,Math.ceil(3000/binHz));
+  const sibMin=Math.max(1,Math.floor(deessHz*.65/binHz)),sibMax=Math.min(bins-1,Math.ceil(Math.min(12000,rate*.44)/binHz));
   for(let center=0;center<length+n/2;center+=hop){
-    frameAt(center);let total=0,high=0;for(let k=1;k<bins;k++){total+=power[k];if(k*rate/n>=deessHz*.7)high+=power[k];}
-    const activity=clamp((high/Math.max(total,1e-20)-.18)/.5,0,1),target=total>1e-5?10**(-15*settings.deess/100*activity/20):1;
-    highGain+=(target-highGain)*(1-Math.exp(-hop/rate/(target<highGain?.008:.07)));
+    frameAt(center);let total=0,bodyPow=0,sibPow=0;
+    for(let k=1;k<bins;k++){total+=power[k];if(k>=bodyMin&&k<=bodyMax)bodyPow+=power[k];if(k>=sibMin&&k<=sibMax)sibPow+=power[k];}
+    const sibRatio=Math.sqrt(sibPow)/Math.max(Math.sqrt(bodyPow),Math.sqrt(total)*.12,1e-3);
+    const activity=sibPow>1e-4&&settings.deess?clamp((sibRatio-.14)/.38,0,1):0;
+    const target=activity>0?10**(-16*settings.deess/100*activity/20):1;
+    highGain+=(target-highGain)*(1-Math.exp(-hop/rate/(target<highGain?.004:.045)));
+    if(settings.noise&&candidates.length){
+      for(let k=0;k<bins;k++){
+        const estimate=(noise[Math.max(0,k-1)]+2*noise[k]+noise[Math.min(bins-1,k+1)])/4;
+        const postSnr=power[k]/Math.max(estimate,1e-20);
+        const xi=.85*(prevGain[k]**2)*prevPostSnr[k]+.15*Math.max(postSnr-1,0);
+        const g=clamp(xi/(xi+overSub),floor,1);
+        cleanBuf[k]=g;prevGain[k]=g;prevPostSnr[k]=clamp(postSnr,0,50);
+      }
+      for(let k=0;k<bins;k++){
+        const smoothed=.2*cleanBuf[Math.max(0,k-1)]+.6*cleanBuf[k]+.2*cleanBuf[Math.min(bins-1,k+1)];
+        gain[k]+=(smoothed-gain[k])*.45;
+      }
+    }
     for(let k=0;k<bins;k++){
-      const estimate=(noise[Math.max(0,k-1)]+2*noise[k]+noise[Math.min(bins-1,k+1)])/4,clean=settings.noise&&candidates.length?Math.max(floor,Math.sqrt(Math.max(0,1-(1+settings.noise/100)*estimate/Math.max(power[k],1e-20)))):1;
-      gain[k]+=(clean-gain[k])*.35;const band=clamp((k*rate/n-deessHz*.55)/(deessHz*.45),0,1),mask=gain[k]*(1-band+band*highGain);
+      const band=settings.deess?clamp((k*binHz-deessHz*.6)/(deessHz*.35),0,1):0,mask=(settings.noise&&candidates.length?gain[k]:1)*(1-band+band*highGain);
       for(let c=0;c<channels.length;c++){re[c][k]*=mask;im[c][k]*=mask;if(k>0&&k<n/2){re[c][n-k]*=mask;im[c][n-k]*=mask;}}
     }
     for(let c=0;c<channels.length;c++){fft.run(re[c],im[c],true);for(let j=0;j<n;j++){const at=center+j-n/2;if(at<0||at>=length)continue;out[c][at]+=re[c][j]*win[j];if(c===0)weights[at]+=win[j]**2;}}

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Sing page, recording post-production overhaul:
+  - Fixed spectral noise reduction (`recording-repair.mjs`) skipping leading digital silence/trim padding (`rms < 3e-4`)
+    and using 20th–70th percentile median + decision-directed a-priori SNR Wiener gain with 3-bin frequency smoothing
+    (fixes 0 dB no-op failures on padded/live-trimmed takes and reduces musical-noise ringing).
+  - Fixed split-band de-esser comparing vocal body (`150–3000 Hz`) vs. sibilant (`0.65 * deessHz`–`12 kHz`) RMS
+    energy so voiced "s/sh/ch" syllables are attenuated proportionally rather than under-triggering at ~`-0.3 dB`.
+  - Fixed TD-PSOLA `prevAt` epoch pointer drift, gap phase resumption, and hard `weights > 0.15` step clicks in
+    `correctPitch` via a 15 ms eroded raised-cosine crossfade, plus 2-frame pitch-tracking hysteresis (`confidence <
+    0.76`, CMND `< 0.24`).
+  - Upgraded reverb (`recording-soften.mjs`) with progressive time-varying high-frequency air absorption, perceptual
+    decay normalization, 250 Hz Abbey Road high-pass filter, and **post-fader** (`mix.postVoice -> mix.bus`) routing
+    in `remixRecording` so tails stay clean and never pump when auto-balance fades the dry vocal.
+  - Added mixing/mastering studio modules: 24 dB/oct HPF (`hpfHz`), parallel harmonic saturation (`oversample = '4x'` +
+    25 Hz DC-blocking high-pass) + 10 kHz Air exciter (`air`), stereo 300 Hz–6 kHz vocal Doubler (`doubler`), `strong`
+    compressor tier, `1.8 kHz` vocal-pocket Backing Ducking (`ducking`), about -14 dBFS average-level normalization
+    (50 ms active-window RMS above -45 dBFS) with a `-0.5 dBFS` soft peak clipper (`normalizeAudioBuffer`), and fast
+    `previewWindow` clip rendering for A/B audition.
+  - Streamlined the UI (`index.html`, `recording-scenes.mjs`, `recording-post.mjs`) with 6 one-click Studio Master
+    Presets (`studioMasterPresets`, including Studio Clear & Tight low-reverb pop), 6 high-contrast tonal emotions, 7
+    curated reverb/scene presets, collapsed secondary fine knobs and legacy `vocalSoftening`, approximate A/B loudness
+    matching kept on by default (hinting to uncheck when comparing level changes from compression), and an unsaved-edits
+    indicator (`#post-dirty-hint`). Saved settings from older takes still load, though re-rendering older takes will
+    sound different due to the updated EQ centers/Q (`180 / 1800 / 5500 Hz`), compression tiers, reverb impulse + 250 Hz
+    high-pass, auto-balance `voiced` raw RMS fallback (`0.018`), and YIN (`0.24`) / confidence (`0.76`) thresholds.
+
 - Sing page, segment recording: each segment now has a **Use segment X original audio** (`使用第 X 段原音檔`) button
   right below **Record segment X** to use the original full song audio (instrumental, original lead vocal, and
   harmonies) for that segment without recording it. Choosing original audio and completing a recording for that

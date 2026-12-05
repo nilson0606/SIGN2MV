@@ -1,4 +1,5 @@
-import { softenedVoice, vocalEffects, processedVoice, effectsDuration } from './recording-soften.mjs';
+import { softenedVoice, vocalEffects, processedVoiceDry, attachSpatialEffects, effectsDuration } from './recording-soften.mjs';
+import {fadeLevel} from './recording-soften.mjs';
 import { ScoringTake, validateReference } from './scoring.mjs';
 import { balanceGains, createRecordingMix, recordingVolume } from './recording-mix.mjs';
 import {repairAudio} from './recording-repair-client.mjs';
@@ -122,6 +123,30 @@ export function editRecordingAudio(buffer,value={}){
   }
   return result;
 }
+export function normalizeAudioBuffer(buffer,targetDbfs=-14){
+  const rate=buffer.sampleRate,win=Math.max(1,Math.round(rate*.05)),silence=10**(-45/20);
+  let activePow=0,activeCount=0,allPow=0;
+  for(let i=0;i<buffer.length;i+=win){
+    const stop=Math.min(buffer.length,i+win),len=stop-i;let p=0;
+    for(let c=0;c<buffer.numberOfChannels;c++){const ch=buffer.getChannelData(c);for(let k=i;k<stop;k++)p+=ch[k]*ch[k];}
+    p/=len*buffer.numberOfChannels;allPow+=p;
+    if(Math.sqrt(p)>silence){activePow+=p;activeCount++;}
+  }
+  const windows=Math.max(1,Math.ceil(buffer.length/win));
+  const refRms=Math.sqrt(activeCount?activePow/activeCount:allPow/windows);
+  if(refRms<=1e-6)return buffer;
+  const gain=Math.max(10**(-12/20),Math.min(10**(14/20),10**(targetDbfs/20)/refRms));
+  const ceiling=.944,knee=.78,span=ceiling-knee;
+  const out=new AudioBuffer({numberOfChannels:buffer.numberOfChannels,length:buffer.length,sampleRate:rate});
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    const src=buffer.getChannelData(c),dst=out.getChannelData(c);
+    for(let i=0;i<src.length;i++){
+      const v=src[i]*gain,a=Math.abs(v);
+      dst[i]=a<=knee?v:Math.sign(v)*(knee+span*Math.tanh((a-knee)/span));
+    }
+  }
+  return out;
+}
 function fixedRecordingMix(context,voice,meta,volume){
   const fixed=meta.fixedMixGains,trim=recordingVolume(volume);
   if(fixed.version!==1||![fixed.voice,fixed.backing].every(n=>Number.isFinite(n)&&n>=0&&n<=16))throw Error('保存的混音音量無效。');
@@ -129,20 +154,25 @@ function fixedRecordingMix(context,voice,meta,volume){
   v.gain.value=fixed.voice*trim.voice/100;b.gain.value=meta.mode==='mix'?fixed.backing*trim.backing/100:0;
   ceiling.curve=Float32Array.from({length:4097},(_,i)=>Math.max(-.98,Math.min(.98,i/2048-1)));
   voice.connect(v);input.connect(b);v.connect(ceiling);b.connect(ceiling);ceiling.connect(context.destination);
-  return {input,disconnect(){for(const node of [input,v,b,ceiling])node.disconnect();}};
+  return {input,postVoice:v,bus:ceiling,disconnect(){for(const node of [input,v,b,ceiling])node.disconnect();}};
 }
-export async function remixRecording(raw, tracks, meta, ms, {softening='off',volume,effects,edit=meta.postEdit,progress}={}) {
+export async function remixRecording(raw, tracks, meta, ms, {softening='off',volume,effects,edit=meta.postEdit,progress,previewWindow=null}={}) {
   const shift=delaySeconds(ms), rate=raw.sampleRate;
   const sourceDuration=Math.max(raw.duration+Math.max(0,-shift),meta.sourceSeconds??meta.seconds);
-  const recipe=vocalEffects(effects,sourceDuration),duration=sourceDuration+effectsDuration(recipe);
-  const cuts=recordingEdit(edit,duration);
-  if(duration>3600)throw new Error('後處理一次最多一小時。');
+  const recipe=vocalEffects(effects,sourceDuration),fullDuration=sourceDuration+effectsDuration(recipe);
+  const cuts=previewWindow?null:recordingEdit(edit,fullDuration);
+  if(fullDuration>3600)throw new Error('後處理一次最多一小時。');
   // Analyze dry samples against raw time; placement and backing remain on their clocks.
   const repaired=await repairAudio(raw,recipe,meta,shift,progress);
-  const context=new OfflineAudioContext(2,Math.ceil(duration*rate),rate), voice=context.createBufferSource();voice.buffer=repaired;
+  const winStart=previewWindow?Math.max(0,previewWindow.start-2.5):0;
+  const winEnd=previewWindow?Math.min(fullDuration,previewWindow.end+Math.min(4,Math.max(.4,effectsDuration(recipe)+.4))):fullDuration;
+  const renderDur=Math.max(.05,winEnd-winStart);
+  const context=new OfflineAudioContext(2,Math.ceil(renderDur*rate),rate), voice=context.createBufferSource();voice.buffer=repaired;
   const p=voicePlacement(raw.duration,ms);
-  const singer=await softenedVoice(context,voice,voice.buffer,p,softening);
-  const processed=processedVoice(context,singer,recipe);
+  const vpStart=Math.max(winStart,p.when),vpEnd=Math.min(winEnd,p.when+p.duration);
+  const vp={source:p.source+Math.max(0,vpStart-p.when),when:vpStart-winStart,duration:Math.max(0,vpEnd-vpStart)};
+  const singer=await softenedVoice(context,voice,voice.buffer,vp,softening);
+  const processed=processedVoiceDry(context,singer,recipe,{timeOffset:winStart,endLimit:winEnd});
   const original=meta.mode==='mix'?meta.post.originalVocals:null;
   const ranges=original?originalVocalRanges(original.ranges,meta.post.reference.duration):[];
   const originalIndex=original?meta.stems?.indexOf(original.stem):-1;
@@ -153,70 +183,116 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
   if(fullAudio&&(!['original','vocals','lead'].includes(fullAudio.stem)||fullAudioIndex<0||!tracks[fullAudioIndex]))throw Error('缺少指定段落的原音檔，請重新確認歌曲音軌後再試合。');
   const windows=originalVocalWindows(ranges,meta.post.segments);
   const fullWindows=originalVocalWindows(fullRanges.map(r=>({...r,mode:'original'})),meta.post.segments);
+  const muteWindows=[...windows.filter(w=>w.mode==='original'),...fullWindows].sort((a,b)=>a.when-b.when);
+  const gateLevel=(list,t)=>{const hit=list.find(w=>t>=w.when&&t<=w.when+w.duration);if(!hit)return 1;const f=Math.min(.012,hit.duration/2);return 1-Math.max(0,Math.min(1,(t-hit.when)/f,(hit.when+hit.duration-t)/f));};
   const voiceGate=context.createGain();processed.output.connect(voiceGate);
-  voiceGate.gain.setValueAtTime(1,0);
-  for(const w of [...windows.filter(w=>w.mode==='original'),...fullWindows].sort((a,b)=>a.when-b.when)){
-    w.envelope.forEach((p,i)=>voiceGate.gain[i?'linearRampToValueAtTime':'setValueAtTime'](1-p.gain,p.time));
-    voiceGate.gain.setValueAtTime(1,w.when+w.duration);
+  voiceGate.gain.setValueAtTime(gateLevel(muteWindows,winStart),0);
+  for(const w of muteWindows){
+    if(w.when+w.duration<=winStart||w.when>=winEnd)continue;
+    w.envelope.forEach((pt,i)=>{if(pt.time>=winStart&&pt.time<=winEnd)voiceGate.gain[i&&pt.time>winStart?'linearRampToValueAtTime':'setValueAtTime'](1-pt.gain,pt.time-winStart);});
+    if(w.when+w.duration<=winEnd)voiceGate.gain.setValueAtTime(1,w.when+w.duration-winStart);
   }
   const mix=meta.fixedMixGains?fixedRecordingMix(context,voiceGate,meta,volume):createRecordingMix(context,voiceGate,context.destination,{mode:meta.mode,settings:meta.balance,voiced:()=>false,volume});
-  const backingGate=context.createGain();backingGate.gain.setValueAtTime(1,0);backingGate.connect(mix.input);
+  // Attach Reverb & Echo POST-voiceGain so phrase-ending reverb tails never pump when auto-balance moves.
+  const spatial=attachSpatialEffects(context,mix.postVoice,mix.bus,recipe,{timeOffset:winStart,endLimit:winEnd});
+  const duckAmount=meta.mode==='mix'?(recipe.ducking||0):0;
+  const duckGain=context.createGain(),duckEq=context.createBiquadFilter();
+  duckEq.type='peaking';duckEq.frequency.value=1800;duckEq.Q.value=1.0;
+  const backingTarget=duckAmount?duckEq:mix.input;
+  if(duckAmount){duckEq.connect(duckGain);duckGain.connect(mix.input);}
+  const backingGate=context.createGain();backingGate.connect(backingTarget);
   const gateBackingStem=Boolean(fullAudio&&(fullAudio.stem==='original'||fullAudio.stem==='vocals'));
   const gateAllNonFull=fullAudio?.stem==='original';
   const backingIndex=meta.stems?.indexOf('backing')??-1;
+  backingGate.gain.setValueAtTime(gateBackingStem?gateLevel(fullWindows,winStart):1,0);
   if(gateBackingStem){
     for(const w of fullWindows){
-      w.envelope.forEach((p,i)=>backingGate.gain[i?'linearRampToValueAtTime':'setValueAtTime'](1-p.gain,p.time));
-      backingGate.gain.setValueAtTime(1,w.when+w.duration);
+      if(w.when+w.duration<=winStart||w.when>=winEnd)continue;
+      w.envelope.forEach((pt,i)=>{if(pt.time>=winStart&&pt.time<=winEnd)backingGate.gain[i&&pt.time>winStart?'linearRampToValueAtTime':'setValueAtTime'](1-pt.gain,pt.time-winStart);});
+      if(w.when+w.duration<=winEnd)backingGate.gain.setValueAtTime(1,w.when+w.duration-winStart);
     }
   }
-  if(p.duration>0)voice.start(p.when,p.source,p.duration);
+  if(vp.duration>0)voice.start(vp.when,vp.source,vp.duration);
   const rms=(buffer,time)=>{
     const a=buffer.getChannelData(0),start=Math.max(0,Math.floor(time*rate)),end=Math.min(a.length,start+Math.floor(.1*rate));
     if(time<0||end<=start)return 0;let sum=0;for(let i=start;i<end;i++)sum+=a[i]*a[i];return Math.sqrt(sum/(end-start));
   };
   for(const w of windows){
+    if(w.when+w.duration<=winStart||w.when>=winEnd)continue;
     const node=context.createBufferSource(),gain=context.createGain();node.buffer=tracks[originalIndex];
     if(node.buffer.duration<w.source+w.duration-.001)throw Error('原唱音軌長度不足，請補建完整音軌。');
-    node.connect(gain);gain.connect(gateAllNonFull?backingGate:mix.input);
-    w.envelope.forEach((p,i)=>gain.gain[i?'linearRampToValueAtTime':'setValueAtTime'](p.gain,p.time));
-    node.start(w.when,w.source,w.duration);
+    node.connect(gain);gain.connect(gateAllNonFull?backingGate:backingTarget);
+    const sAt=Math.max(w.when,winStart),eAt=Math.min(w.when+w.duration,winEnd);
+    gain.gain.setValueAtTime(1-gateLevel([w],sAt),sAt-winStart);
+    w.envelope.forEach(pt=>{if(pt.time>sAt&&pt.time<eAt)gain.gain.linearRampToValueAtTime(pt.gain,pt.time-winStart);});
+    gain.gain.setValueAtTime(1-gateLevel([w],eAt),eAt-winStart);
+    node.start(sAt-winStart,w.source+(sAt-w.when),eAt-sAt);
   }
   for(const w of fullWindows){
+    if(w.when+w.duration<=winStart||w.when>=winEnd)continue;
     const node=context.createBufferSource(),gain=context.createGain();node.buffer=tracks[fullAudioIndex];
     if(node.buffer.duration<w.source+w.duration-.001)throw Error('原音檔長度不足，請重新確認歌曲音檔。');
     node.connect(gain);gain.connect(mix.input);
-    w.envelope.forEach((p,i)=>gain.gain[i?'linearRampToValueAtTime':'setValueAtTime'](p.gain,p.time));
-    node.start(w.when,w.source,w.duration);
+    const sAt=Math.max(w.when,winStart),eAt=Math.min(w.when+w.duration,winEnd);
+    gain.gain.setValueAtTime(1-gateLevel([w],sAt),sAt-winStart);
+    w.envelope.forEach(pt=>{if(pt.time>sAt&&pt.time<eAt)gain.gain.linearRampToValueAtTime(pt.gain,pt.time-winStart);});
+    gain.gain.setValueAtTime(1-gateLevel([w],eAt),eAt-winStart);
+    node.start(sAt-winStart,w.source+(sAt-w.when),eAt-sAt);
   }
   for(const segment of meta.post.segments)for(const [index,buffer] of tracks.entries()){
     if(index===originalIndex||index===fullAudioIndex)continue;
     const length=Math.min(segment.duration,buffer.duration-segment.songTime);
     if(length<=0||segment.songTime<0)continue;
+    const sAt=Math.max(segment.offset,winStart),eAt=Math.min(segment.offset+length,winEnd);
+    if(eAt<=sAt)continue;
     const node=context.createBufferSource();node.buffer=buffer;
-    node.connect((gateAllNonFull||(gateBackingStem&&index===backingIndex))?backingGate:mix.input);
-    node.start(segment.offset,segment.songTime,length);
+    node.connect((gateAllNonFull||(gateBackingStem&&index===backingIndex))?backingGate:backingTarget);
+    node.start(sAt-winStart,segment.songTime+(sAt-segment.offset),eAt-sAt);
   }
-  // Automate the same two buses offline. Both accompaniment and harmony share one gain.
-  let sampleIndex=0;
-  for(let t=0;!meta.fixedMixGains&&t<duration;t+=.1){
+  // Automate the same two buses offline + smooth backing pocket ducking when the singer is active.
+  let sampleIndex=0,duckEnv=0,stepIdx=0;
+  for(let t=winStart;t<winEnd;t+=.1){
     const sourceTime=t+shift, segment=meta.post.segments.find(s=>t>=s.offset&&t<s.offset+s.duration);
     while(sampleIndex+1<meta.post.samples.length&&meta.post.samples[sampleIndex+1].offset<=sourceTime)sampleIndex++;
     const sample=meta.post.samples[sampleIndex];
-    const voiced=!!sample?.hz&&Math.abs(sample.offset-sourceTime)<.2;
+    const vRms=rms(raw,sourceTime);
+    const voiced=Boolean((sample?.hz&&Math.abs(sample.offset-sourceTime)<.2)||vRms>.018);
     const inOrig=windows.some(w=>t>=w.when&&t<w.when+w.duration);
     const inFull=fullWindows.some(w=>t>=w.when&&t<w.when+w.duration);
-    const songAt=segment?segment.songTime+t-segment.offset:0;
-    const backingRms=!segment?0
-      :(inFull&&fullAudio?.stem==='original')?rms(tracks[fullAudioIndex],songAt)
-      :Math.hypot(...tracks.map((b,i)=>{
-        if(i===fullAudioIndex)return inFull?rms(b,songAt):0;
-        if(i===originalIndex)return inOrig?rms(b,songAt):0;
-        if(i===backingIndex&&inFull&&fullAudio?.stem==='vocals')return 0;
-        return rms(b,songAt);
-      }));
-    mix.setLevels(balanceGains({mode:meta.mode,settings:meta.balance,voiceRms:rms(raw,sourceTime),backingRms,voiced}),t);
-    if(Math.round(t*10)%100===0)await new Promise(resolve=>setTimeout(resolve,0));
+    const inOrigOnly=inFull||windows.some(w=>w.mode==='original'&&t>=w.when&&t<w.when+w.duration);
+    if(duckAmount){
+      const singerActive=!inOrigOnly&&voiced&&vRms>.015&&(fadeLevel(recipe.fades??[],t)>.2);
+      const tgt=singerActive?1:0,tau=tgt>duckEnv?.08:.28;
+      duckEnv+=(tgt-duckEnv)*(1-Math.exp(-.1/tau));
+      const amt=duckEnv*(duckAmount/100);
+      duckGain.gain.setTargetAtTime(10**((-2*amt)/20),t-winStart,.08);
+      duckEq.gain.setTargetAtTime(-3.5*amt,t-winStart,.08);
+    }
+    if(!meta.fixedMixGains){
+      const songAt=segment?segment.songTime+t-segment.offset:0;
+      const backingRms=!segment?0
+        :(inFull&&fullAudio?.stem==='original')?rms(tracks[fullAudioIndex],songAt)
+        :Math.hypot(...tracks.map((b,i)=>{
+          if(i===fullAudioIndex)return inFull?rms(b,songAt):0;
+          if(i===originalIndex)return inOrig?rms(b,songAt):0;
+          if(i===backingIndex&&inFull&&fullAudio?.stem==='vocals')return 0;
+          return rms(b,songAt);
+        }));
+      mix.setLevels(balanceGains({mode:meta.mode,settings:meta.balance,voiceRms:vRms,backingRms,voiced}),t-winStart);
+    }
+    if(++stepIdx%100===0)await new Promise(resolve=>setTimeout(resolve,0));
   }
-  const rendered=await context.startRendering();mix.disconnect();backingGate.disconnect();voiceGate.disconnect();processed.disconnect();singer.disconnect();return editRecordingAudio(rendered,cuts);
+  const rendered=await context.startRendering();
+  mix.disconnect();spatial.disconnect();duckGain.disconnect();duckEq.disconnect();backingGate.disconnect();voiceGate.disconnect();processed.disconnect();singer.disconnect();
+  let result=rendered;
+  if(previewWindow){
+    const cStart=Math.max(0,Math.round((previewWindow.start-winStart)*rate));
+    const cEnd=Math.min(rendered.length,Math.max(cStart+1,Math.round((previewWindow.end-winStart)*rate)));
+    const cropped=new AudioBuffer({numberOfChannels:rendered.numberOfChannels,length:cEnd-cStart,sampleRate:rate});
+    for(let c=0;c<rendered.numberOfChannels;c++)cropped.copyToChannel(rendered.getChannelData(c).subarray(cStart,cEnd),c);
+    result=editRecordingAudio(cropped,{start:0,end:null,fadeIn:Math.min(Math.max(0,edit?.fadeIn??0),cropped.duration/2),fadeOut:Math.min(Math.max(0,edit?.fadeOut??0),cropped.duration/2)});
+  }else{
+    result=editRecordingAudio(rendered,cuts);
+  }
+  return recipe.normalize?normalizeAudioBuffer(result,-14):result;
 }

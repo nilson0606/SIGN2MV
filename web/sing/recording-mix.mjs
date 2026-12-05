@@ -37,7 +37,7 @@ export function createRecordingMix(context, mic, destination, { mode, settings, 
     }
     return levels;
   }
-  return { input:backingMeter, update, settings:config, setLevels(levels,time) {
+  return { input:backingMeter, postVoice:voiceGain, bus:compressor, update, settings:config, setLevels(levels,time) {
     voiceGain.gain.setTargetAtTime(levels.voice*trim.voice/100,time,.3);
     backingGain.gain.setTargetAtTime(levels.backing*trim.backing/100,time,.3);
   }, disconnect() {
