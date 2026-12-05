@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Library, lyrics over the original picture: the lines were drawn at the picture's own size, so over a 320x240
+  picture they were 12 pixels tall and blurred together with the picture when the player enlarged it. A picture
+  smaller than 1920x1080 is now enlarged to fit it first (aspect kept, square pixels, so DVD-style wide pixels no
+  longer stretch the lines) and the lines are drawn sharp at that size. Larger pictures are unchanged. Remake an
+  existing lyric picture to get the sharp lines; files get bigger (a 4.6-minute 320x240 song: 12 MB -> about 54 MB).
 - Sing page, post-production: a seventh one-click preset, **🔆 Studio Bright** (`studio_bright`), for takes that
   record dull. It is Studio Clear & Tight with light de-essing (15%), a +4 dB high shelf, 60% Air, no doubler and a
   brighter reverb. Measured on one real take, 5 kHz and up comes out about as bright as the song's separated

@@ -65,6 +65,13 @@ def _white(path: Path, at: float, tmp: Path, box: tuple[float, float, float, flo
     return sum(1 for v in crop.getdata() if v > 225)
 
 
+def _dims(path: Path) -> tuple[int, int, str]:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height,sample_aspect_ratio", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout.strip().split(",")
+    return int(out[0]), int(out[1]), out[2]
+
+
 def _make(client, sid: str, **body) -> dict:
     r = client.post(f"/api/songs/{sid}/lyric-video", json={"lines": LINES, "style": "plain", "lead": 0.7, **body})
     assert r.status_code == 200, r.text
@@ -140,7 +147,7 @@ def test_audio_only_song_gets_a_picture_and_can_drop_it_again(client, root, tmp_
     assert not sd.exists()
 
 
-def test_subtitles_over_the_original_picture_keep_picture_size_and_sound(client, root, tmp_path):
+def test_subtitles_over_the_original_picture_keep_its_shape_and_sound(client, root, tmp_path):
     sid, sd = _song(client, root, video="640x360")
     original = sd / "source" / "video.mp4"
     before, sound = _sha(original), _stream_hash(original, "a")
@@ -150,7 +157,9 @@ def test_subtitles_over_the_original_picture_keep_picture_size_and_sound(client,
     _make(client, sid, style="overlay", lead=0)
     rec = _rec(sd)
     video = sd / rec["video"]
-    assert rec["video_size"] == [640, 360] and rec["video_original"] == {"video": "source/video.mp4", "video_size": [640, 360]}
+    # a small picture is enlarged before the lines are drawn, so they are sharp (same shape, square pixels)
+    assert rec["video_size"] == [1920, 1080] and rec["video_original"] == {"video": "source/video.mp4", "video_size": [640, 360]}
+    assert _dims(video) == (1920, 1080, "1:1")
     assert _sha(original) == before                          # the imported picture is not changed
     assert _stream_hash(video, "a") == sound                 # the same sound, copied
     assert _white(video, 1.9, tmp_path, BOTTOM) == 0         # lead 0: nothing before 2.0
@@ -171,7 +180,7 @@ def test_subtitles_over_the_original_picture_keep_picture_size_and_sound(client,
     # and over the picture again: over the imported one, not over the lyric picture
     _make(client, sid, style="overlay")
     rec3 = _rec(sd)
-    assert rec3["video_size"] == [640, 360] and _white(sd / rec3["video"], 1.6, tmp_path, MIDDLE) == 0
+    assert rec3["video_size"] == [1920, 1080] and _white(sd / rec3["video"], 1.6, tmp_path, MIDDLE) == 0
     assert _white(sd / rec3["video"], 1.6, tmp_path, BOTTOM) > 100
 
     # back to the original picture
@@ -189,11 +198,49 @@ def test_upright_picture_keeps_the_lines_inside(client, root, tmp_path):
     _make(client, sid, style="overlay")
     rec = _rec(sd)
     video = sd / rec["video"]
-    assert rec["video_size"] == [360, 640]
+    assert rec["video_size"] == [608, 1080]
     assert _white(video, 5.0, tmp_path, BOTTOM) > 100
     # nothing runs off the sides: the outermost columns stay dark
     assert _white(video, 5.0, tmp_path, (0.0, 0.0, 0.02, 1.0)) == 0 and _white(video, 5.0, tmp_path, (0.98, 0.0, 1.0, 1.0)) == 0
     assert _white(video, 8.0, tmp_path, (0.0, 0.0, 0.02, 1.0)) == 0 and _white(video, 8.0, tmp_path, (0.98, 0.0, 1.0, 1.0)) == 0
+
+
+def test_lines_are_drawn_at_hd_size_over_a_small_or_squeezed_picture(client, root, tmp_path):
+    """A 320x240 picture used to get 12-pixel lines that blurred with the picture when the player enlarged it.
+    Now the picture is enlarged to fit 1920x1080 first; a DVD-style 720x480 with wide pixels comes out as the
+    16:9 it is shown as, so the lines are not stretched."""
+    sid, sd = _song(client, root, video="320x240")
+    _make(client, sid, style="overlay")
+    video = sd / _rec(sd)["video"]
+    assert _rec(sd)["video_size"] == [1440, 1080] and _dims(video) == (1440, 1080, "1:1")
+    assert _white(video, 5.0, tmp_path, BOTTOM) > 1000 and _white(video, 5.0, tmp_path, TOP) == 0
+    # the line is crisp: hardly any half-white edge pixels around the white strokes
+    png = tmp_path / "crisp.png"
+    subprocess.run(FF + ["-ss", "2.5", "-i", str(video), "-frames:v", "1", str(png)], check=True)
+    px = list(Image.open(png).convert("L").crop((0, 760, 1440, 1080)).getdata())
+    white, middle = sum(v > 225 for v in px), sum(120 < v <= 225 for v in px)
+    assert white > 2 * middle, (white, middle)
+
+    sid2, sd2 = _song(client, root, video="720x480")
+    wide = sd2 / "source" / "video.mp4"
+    squeezed = sd2 / "source" / "wide.mp4"
+    subprocess.run(FF + ["-i", str(wide), "-vf", "setsar=32/27", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                         "-c:a", "copy", str(squeezed)], check=True)
+    wide.unlink()
+    squeezed.rename(wide)
+    _make(client, sid2, style="overlay")
+    assert _dims(sd2 / _rec(sd2)["video"]) == (1920, 1080, "1:1")
+
+
+def test_hd_size_rule():
+    import lyric_video
+    o = lyric_video.overlay_size
+    assert o(320, 240) == (1440, 1080) and o(640, 360) == (1920, 1080) and o(1280, 720) == (1920, 1080)
+    assert o(360, 640) == (608, 1080)                            # upright: as tall as the box
+    assert o(720, 480, 32 / 27) == (1920, 1080) and o(720, 480, 8 / 9) == (1440, 1080)
+    for big in ((1920, 1080), (1920, 800), (3840, 2160), (1080, 1920)):
+        assert o(*big) == big                                    # already big enough: kept as it is
+    assert lyric_video._sar("32:27") == 32 / 27 and lyric_video._sar("0:1") == 1.0 and lyric_video._sar(None) == 1.0
 
 
 def test_lost_or_outdated_lyric_picture_does_not_break_the_song(client, root):

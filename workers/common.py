@@ -52,7 +52,8 @@ def run(args: list, timeout: float | None = None, check: bool = True) -> subproc
 def probe(path: Path) -> dict[str, Any]:
     """Duration and audio/video stream info of a media file."""
     res = run([ffprobe(), "-v", "error", "-show_entries",
-               "format=duration,size:stream=index,codec_type,codec_name,sample_rate,channels,width,height,r_frame_rate",
+               "format=duration,size:stream=index,codec_type,codec_name,sample_rate,channels,width,height,"
+               "sample_aspect_ratio,r_frame_rate",
                "-of", "json", path], timeout=120)
     data = json.loads(res.stdout or "{}")
     streams = data.get("streams", [])

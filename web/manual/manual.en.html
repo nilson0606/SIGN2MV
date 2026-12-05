@@ -227,6 +227,7 @@ a { color:var(--accent); }
 <li>After changing the lyrics or the times, press <b>🎬 Make it again and use it as this song's picture</b>; the new one replaces the last lyric picture.</li>
 <li>While the lyric picture is in use the audio cannot be shifted: its lines follow the audio, so there is nothing to shift.</li>
 <li>How long it takes: the lyrics-only picture is a still (10 frames a second); a 4½-minute song took about 40 s on a 2-core test machine without a graphics card. Subtitles over the original picture encode the whole video once more, about 1 min 45 s on the same machine. A graphics card is used for encoding when there is one.</li>
+<li>When the original picture is smaller than 1920×1080 (an old 320×240 video, say), it is enlarged to 1080 first and the lines are drawn at that size, so they are sharp; the picture itself does not get any sharper. The file gets bigger: a 4½-minute 320×240 song went from about 12 MB to about 54 MB.</li>
 </ul>
 <h3>Stems and key</h3>
 <p>Under <i>Stems and key</i> you can prepare and listen to the separated tracks: choose the separator (Demucs, BS-RoFormer, Mel-RoFormer Kim), optionally a second pass on the instrumental and a lead/backing split, and a key. Separation is cached per song: any workspace that needs the same stems reuses them.</p>

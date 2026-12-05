@@ -10,8 +10,10 @@ Input: {"song_dir": "<abs>", "style": "plain"|"overlay", "lines": [{"start", "en
 Two pictures:
 - "plain": a dark 1920x1080 card with the title, the line in the middle, 10 fps; the audio is
   encoded from source/audio.wav (AAC 192k, as the import does for a song with a picture).
-- "overlay": the song's original picture with the line along the bottom, same size and frame rate;
-  the audio stream of the original picture file is copied (bit-identical to what was played before).
+- "overlay": the song's original picture with the line along the bottom, same frame rate; the audio
+  stream of the original picture file is copied (bit-identical to what was played before). A picture
+  smaller than 1920x1080 is first enlarged to fit it (aspect kept, square pixels), so the lines are drawn
+  sharp: the words were blurred along with a 320x240 picture when the player enlarged both.
 Output: <song_dir>/lyricvideo/v_<id>.mp4 + info.json, then source/source.json points "video" at it
 and remembers the original picture in "video_original" (nothing of the original is changed or removed).
 """
@@ -32,6 +34,7 @@ MIN_SHOW_S = 0.3
 PLAIN_SIZE = (1920, 1080)
 PLAIN_FPS = 10       # one still line at a time: more frames only cost encoding time
 KEYFRAME_S = 2       # a keyframe every 2 s, so that jumping around in sing & record is quick
+HD_BOX = (1920, 1080)   # [2026-12-05] the lines over a small picture are drawn at this size, not the picture's
 
 
 def shown_lines(lines: list, lead: float) -> list[tuple[float, float, str]]:
@@ -100,6 +103,24 @@ def plain_background(path: Path, font_path: str, title: str) -> None:
             font = ImageFont.truetype(font_path, size)
         draw.text((120, 84), title, font=font, fill=(148, 163, 184))
     img.save(path)
+
+
+def _sar(text: object) -> float:
+    """ffprobe's sample_aspect_ratio ("32:27") as a number; 1 when it says nothing usable."""
+    try:
+        num, _, den = str(text or "").partition(":")
+        value = float(num) / float(den)
+    except (ValueError, ZeroDivisionError):
+        return 1.0
+    return value if 0.2 <= value <= 5 else 1.0
+
+
+def overlay_size(w: int, h: int, sar: float = 1.0) -> tuple[int, int]:
+    """Size of the picture with lines: the original as it is shown (square pixels), enlarged to fit
+    HD_BOX when it is smaller. A picture that already fills the box keeps its size."""
+    shown_w = w * sar
+    f = max(1.0, min(HD_BOX[0] / shown_w, HD_BOX[1] / h))
+    return max(2, round(shown_w * f / 2) * 2), max(2, round(h * f / 2) * 2)
 
 
 def _fps(rate: object) -> float:
@@ -172,7 +193,14 @@ def main() -> None:
             if w < 16 or h < 16 or seconds <= 0:
                 protocol.fail("lyricvideo_no_picture", f"{w}x{h} {seconds}s")
             inputs = ["-i", str(picture)]
-            graph = "[0:v]subtitles=filename=lyrics.ass:fontsdir=.,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
+            sar = _sar(v.get("sample_aspect_ratio"))
+            ow, oh = overlay_size(w, h, sar)
+            if sar == 1.0 and ow - w in (0, -1) and oh - h in (0, -1):   # big enough: drawn at its own size, as before
+                graph = "[0:v]subtitles=filename=lyrics.ass:fontsdir=.,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
+            else:
+                graph = (f"[0:v]scale={ow}:{oh}:flags=lanczos,setsar=1,"
+                         "subtitles=filename=lyrics.ass:fontsdir=.,format=yuv420p[v]")
+                w, h = ow, oh
             fps = _fps(v.get("r_frame_rate"))
             if info.get("audio"):
                 tail = ["-map", "0:a:0", "-c:a", "copy"]
