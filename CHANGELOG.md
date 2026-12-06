@@ -7,6 +7,9 @@
   white lines; the title colour applies to lyrics only, the line colour to both kinds). The colours are remembered
   and kept with the lyric picture; an invalid colour is refused (`lyricvideo_color`). Tested in
   `tests/test_lyric_video.py`.
+- Colour picker (`web/js/color-pick.js`) instead of the browser's: 16 common colours, a hue strip, a light strip and
+  the colour code. The browser's picker kept white white however its hue strip was dragged (white has no
+  saturation), so the white subtitle colour could not be changed; here the hue strip always gives that hue.
 
 ## v1.1.0 (2026-12-07)
 

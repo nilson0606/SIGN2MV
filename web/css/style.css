@@ -415,3 +415,21 @@ html[data-theme="day"] { --gold-edge: rgba(180, 132, 20, .55); --gold-edge-hi: r
 .pick.off { opacity: .5; }
 .pick.off .pick-head, .pick.off .pick-head input, .pick.applied .pick-head input { cursor: not-allowed; }
 .pick-body { margin-top: 10px; }
+
+/* colour picker (color-pick.js): a box that opens common colours, a hue strip, a light strip and the code */
+.cpk-swatch { width: 46px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+              vertical-align: middle; box-shadow: 0 0 0 1px #0007 inset; }
+.cpk-swatch:disabled { cursor: not-allowed; opacity: .45; }
+.cpk-swatch[aria-expanded=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cpk-panel { max-width: 380px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line);
+             border-radius: var(--radius); background: var(--panel-lo); }
+.cpk-dots { display: grid; grid-template-columns: repeat(8, 24px); gap: 6px; margin-bottom: 8px; }
+.cpk-dot { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%; cursor: pointer; }
+.cpk-dot:hover { outline: 2px solid var(--accent); }
+.cpk-bar { position: relative; height: 18px; margin: 4px 0 10px; border: 1px solid var(--line); border-radius: 9px;
+           cursor: pointer; touch-action: none; }
+.cpk-bar:focus-visible { outline: 2px solid var(--accent); }
+.cpk-hue { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.cpk-knob { position: absolute; top: -4px; width: 10px; height: 24px; border: 2px solid #fff; border-radius: 4px;
+            box-shadow: 0 0 0 1px #000; transform: translateX(-50%); pointer-events: none; }
+.cpk-hex { width: 96px; font-family: monospace; }

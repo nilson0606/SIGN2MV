@@ -7,11 +7,10 @@ import { t, errorText } from './i18n.js';
 import { bus, mediaUrl } from './app-state.js';
 import { jobBox } from './jobview.js';
 import { lyricsEditor } from './qmv-lyrics.js';
+import { colorPicker, isHex } from './color-pick.js';
 
 const pref = (k, d) => { try { return localStorage.getItem(`sign2mv.lyricvideo.${k}`) || d; } catch { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(`sign2mv.lyricvideo.${k}`, v); } catch { /* ignore */ } };
-const isColor = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
-const COLOR_BOX = 'width:46px;height:28px;padding:0 2px;vertical-align:middle;cursor:pointer';
 
 // opts.beforeAlign: asked before the lines are timed (see qmv-lyrics.js)
 export function lyricVideoBody(song, opts = {}) {
@@ -25,9 +24,9 @@ export function lyricVideoBody(song, opts = {}) {
   const overlayNote = el('span', { class: 'muted small' });
   const lead = el('input', { type: 'number', min: '0', max: '3', step: '0.1', style: 'width:72px' });
   // [2026-12-07] the colour of the title (lyrics only) and of the lines; remembered like the lead
-  const titleColor = el('input', { type: 'color', style: COLOR_BOX });
-  const lineColor = el('input', { type: 'color', style: COLOR_BOX });
-  const titleLabel = el('label', { style: 'display:inline-flex;align-items:center;gap:6px' }, t('lv.title_color'), titleColor);
+  const titleColor = colorPicker({ label: t('lv.title_color'), onChange: (v) => keep('title_color', v) });
+  const lineColor = colorPicker({ label: t('lv.line_color'), onChange: (v) => keep('line_color', v) });
+  const titleLabel = el('span', { style: 'display:inline-flex;align-items:center;gap:6px' }, t('lv.title_color'), titleColor.swatch);
   const titleNote = el('span', { class: 'muted small' });
   const colorReset = el('button', { class: 'btn small', type: 'button' }, t('lv.color_default'));
   const makeBtn = el('button', { class: 'btn primary' }, t('lv.make'));
@@ -68,7 +67,7 @@ export function lyricVideoBody(song, opts = {}) {
       // the picture in use shows its own colours (one made before they could be chosen: the defaults)
       const color = (k, d) => {
         const v = st.current ? st.current[k] : pref(k, '');
-        return isColor(v) ? v : d;
+        return isHex(v) ? v : d;
       };
       titleColor.value = color('title_color', st.title_color_default);
       lineColor.value = color('line_color', st.line_color_default);
@@ -115,8 +114,6 @@ export function lyricVideoBody(song, opts = {}) {
   offBtn.addEventListener('click', () => use(false));
   onBtn.addEventListener('click', () => use(true));
   [plain, overlay].forEach((r) => r.addEventListener('change', () => { keep('style', overlay.checked ? 'overlay' : 'plain'); syncTitle(); }));
-  titleColor.addEventListener('change', () => keep('title_color', titleColor.value));
-  lineColor.addEventListener('change', () => keep('line_color', lineColor.value));
   colorReset.addEventListener('click', () => {
     if (!st) return;
     titleColor.value = st.title_color_default;
@@ -137,8 +134,9 @@ export function lyricVideoBody(song, opts = {}) {
       el('label', {}, overlay, ' ', t('lv.style_overlay')), overlayNote),
     el('div', { class: 'row', style: 'flex-wrap:wrap;gap:14px;align-items:center' },
       titleLabel,
-      el('label', { style: 'display:inline-flex;align-items:center;gap:6px' }, t('lv.line_color'), lineColor),
+      el('span', { style: 'display:inline-flex;align-items:center;gap:6px' }, t('lv.line_color'), lineColor.swatch),
       colorReset, titleNote),
+    titleColor.panel, lineColor.panel,
     el('div', { class: 'row', style: 'align-items:center;gap:6px' },
       el('span', {}, t('lv.lead_before')), lead, el('span', {}, t('lv.lead_after'))),
     el('div', { class: 'row', style: 'flex-wrap:wrap' }, makeBtn, onBtn, offBtn),

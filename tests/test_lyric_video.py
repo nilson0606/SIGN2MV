@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -317,6 +318,36 @@ def test_colour_values():
                             if x.startswith("Style: Lyric,")).split(",")
     assert style()[3:6] == ["&H00FFFFFF", "&H000000FF", "&H000F172A"]     # white with the dark outline, as before
     assert style((255, 212, 0))[3:6] == ["&H0000D4FF", "&H000000FF", "&H000F172A"]   # ASS writes blue, green, red
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not available")
+def test_colour_picker_hue_strip_changes_white_and_grey():
+    """[2026-12-07] The browser's colour picker kept white white however its hue strip was dragged, so the white
+    subtitle colour could not be changed. web/js/color-pick.js: the hue strip always gives a colour of that hue."""
+    script = """
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const m = await import(pathToFileURL(process.argv[1]).href);
+const hsl = (h) => m.hexToHsl(h).map((v, i) => i ? Math.round(v * 100) : Math.round(v));
+for (const start of ['#FFFFFF', '#000000', '#808080', '#94A3B8']) {
+  const seen = new Set();
+  for (const hue of [0, 60, 120, 180, 240, 300]) {
+    const c = m.withHue(start, hue);
+    const [h, s, l] = hsl(c);
+    assert.ok(Math.abs(h - hue) <= 2 && s >= 99 && l > 20 && l < 80, `${start} -> ${hue}: ${c} ${h},${s},${l}`);
+    seen.add(c);
+  }
+  assert.equal(seen.size, 6, start);              // every hue is a different colour
+}
+assert.equal(m.withHue('#FFD400', 120), m.hslToHex(120, ...m.hexToHsl('#FFD400').slice(1)));   // a full colour keeps its look
+for (const c of m.PALETTE) assert.equal(m.hslToHex(...m.hexToHsl(c)), c);                      // round trip
+assert.equal(m.withLight('#FFFFFF', 0.5), '#808080');
+assert.equal(m.withLight('#FFD400', 1), '#FFFFFF');
+assert.ok(m.isHex('#ffd400') && !m.isHex('#FFF') && !m.isHex('FFD400') && !m.isHex(null));
+"""
+    proc = subprocess.run(["node", "--input-type=module", "-e", script, str(REPO / "web" / "js" / "color-pick.js")],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
 
 
 def test_hd_size_rule():
