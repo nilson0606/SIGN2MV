@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Library, lyric picture: the song title on the lyrics-only picture is bigger (72 px instead of 44 on the 1920×1080
+  card), and the title and the subtitle lines each get a colour picker (defaults: the previous grey-blue title and
+  white lines; the title colour applies to lyrics only, the line colour to both kinds). The colours are remembered
+  and kept with the lyric picture; an invalid colour is refused (`lyricvideo_color`). Tested in
+  `tests/test_lyric_video.py`.
+
 ## v1.1.0 (2026-12-07)
 
 - Sing page, post-production: fix A/B clip audition "Approximate loudness matching" (audition preview only; saved

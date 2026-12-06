@@ -8,12 +8,16 @@ The audio is never touched, so stems, key versions, covers and takes stay valid.
 On disk: songs/<id>/lyricvideo/{v_<id>.mp4, info.json}. source/source.json:
   "video"           the picture in use ("lyricvideo/v_<id>.mp4" while the lyric picture is on)
   "video_original"  {"video", "video_size"} of the imported picture (only while the lyric picture is on)
-  "lyric_video"     {"file", "style", "lead", "lines", "made_at"} (only while the lyric picture is on)
+  "lyric_video"     {"file", "style", "lead", "lines", "title_color", "line_color", "made_at"}
+                    (only while the lyric picture is on; pictures made before 2026-12-07 have no colours)
 
 Routes:
-  GET  /api/songs/{id}/lyric-video        {"active", "made", "has_picture", "styles", "lead_default"}
+  GET  /api/songs/{id}/lyric-video        {"active", "made", "has_picture", "styles", "lead_default",
+                                           "title_color_default", "line_color_default"}
   POST /api/songs/{id}/lyric-video        {"lines": [{"start", "end", "text"}], "style": "plain"|"overlay",
-                                           "lead": 0..3} -> job; when it is done the song uses the new picture
+                                           "lead": 0..3, "title_color": "#RRGGBB", "line_color": "#RRGGBB"}
+                                           -> job; when it is done the song uses the new picture. The colours
+                                           may be left out (the defaults); the title is only on "plain".
   POST /api/songs/{id}/lyric-video/use    {"on": false} back to the original picture (the lyric picture is
                                            kept), {"on": true} the lyric picture again
 """
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -33,6 +38,17 @@ from .util import body_json, err
 
 LEAD_DEFAULT = 0.7    # the MV workspace's early_lead
 LEAD_MAX = 3.0
+TITLE_COLOR_DEFAULT = "#94A3B8"   # the same as workers/lyric_video.py TITLE_COLOR / LINE_COLOR
+LINE_COLOR_DEFAULT = "#FFFFFF"
+RECORD_KEYS = ("file", "style", "lead", "lines", "title_color", "line_color", "made_at")   # as lyric_video.py
+
+
+def _color(body: dict, key: str, default: str) -> str | None:
+    """The colour asked for as #RRGGBB (upper case), the default when it is left out, None when it is wrong."""
+    if key not in body:
+        return default
+    value = body[key]
+    return value.upper() if isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value) else None
 
 
 def _made(sdir: Path, src: dict) -> dict | None:
@@ -57,7 +73,8 @@ def state(sdir: Path, song: dict) -> dict:
     made = _made(sdir, src)
     return {"active": active, "made": made, "current": src.get("lyric_video") if active else None,
             "has_picture": has_picture, "styles": ["plain"] + (["overlay"] if has_picture else []),
-            "lead_default": LEAD_DEFAULT, "lead_max": LEAD_MAX}
+            "lead_default": LEAD_DEFAULT, "lead_max": LEAD_MAX,
+            "title_color_default": TITLE_COLOR_DEFAULT, "line_color_default": LINE_COLOR_DEFAULT}
 
 
 def _write_source(sdir: Path, rec: dict) -> None:
@@ -105,11 +122,16 @@ def router(ctx: Context) -> APIRouter:
         raw = body.get("lead", LEAD_DEFAULT)
         if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 <= raw <= LEAD_MAX:
             return err("lyricvideo_lead")
+        title_color = _color(body, "title_color", TITLE_COLOR_DEFAULT)
+        line_color = _color(body, "line_color", LINE_COLOR_DEFAULT)
+        if not title_color or not line_color:
+            return err("lyricvideo_color")
         font = pick_font()
         if not font:
             return err("quickmv_font_missing")
         job = ctx.submit(kind="lyricvideo", lane="cpu", script="lyric_video.py",
                          input={"song_dir": str(sdir), "style": style, "lines": lines, "lead": float(raw),
+                                "title_color": title_color, "line_color": line_color,
                                 "font": font, "title": song["title"]},
                          title=f"lyric picture: {song['title']}", song_id=song_id, timeout_s=3600,
                          dedupe="lyricvideo")
@@ -143,7 +165,7 @@ def router(ctx: Context) -> APIRouter:
                 return err("lyricvideo_none", 404)
             rec["video_original"] = {"video": rec.get("video"), "video_size": rec.get("video_size")}
             rec["video"], rec["video_size"] = made["file"], made.get("video_size")
-            rec["lyric_video"] = {k: made.get(k) for k in ("file", "style", "lead", "lines", "made_at")}
+            rec["lyric_video"] = {k: made.get(k) for k in RECORD_KEYS}
             _write_source(sdir, rec)
         elif not body["on"] and active:
             orig = rec.pop("video_original", None) or {}

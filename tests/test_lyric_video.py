@@ -89,6 +89,7 @@ def test_audio_only_song_gets_a_picture_and_can_drop_it_again(client, root, tmp_
     st = client.get(f"/api/songs/{sid}/lyric-video").json()
     assert st["active"] is False and st["made"] is None and st["has_picture"] is False and st["styles"] == ["plain"]
     assert st["lead_default"] == 0.7
+    assert st["title_color_default"] == "#94A3B8" and st["line_color_default"] == "#FFFFFF"
     media_id = next(m["id"] for m in client.get("/sr/local-media").json()["media"] if m["songId"] == sid)
     assert client.get(f"/sr/local-media/{media_id}").json()["kind"] == "audio"
     # what cannot be made
@@ -99,6 +100,9 @@ def test_audio_only_song_gets_a_picture_and_can_drop_it_again(client, root, tmp_
     assert post(lines=[{"start": 5, "end": 4, "text": "x"}]).json()["error"] == "lyricvideo_lines"
     for bad in (-0.1, 3.5, "1", True, None):
         assert post(lead=bad).json()["error"] == "lyricvideo_lead"
+    for bad in ("red", "#FFF", "#GGGGGG", "FFFFFF", "#FFFFFF ", "#FFFFFF00", 123, None, True):
+        assert post(title_color=bad).json()["error"] == "lyricvideo_color"
+        assert post(line_color=bad).json()["error"] == "lyricvideo_color"
     assert client.post(f"/api/songs/{sid}/lyric-video/use", json={"on": True}).json()["error"] == "lyricvideo_none"
     assert client.post(f"/api/songs/{sid}/lyric-video/use", json={}).json()["error"] == "lyricvideo_use"
     assert _rec(sd)["video"] is None and not (sd / "lyricvideo").exists()
@@ -110,6 +114,7 @@ def test_audio_only_song_gets_a_picture_and_can_drop_it_again(client, root, tmp_
     assert rec["video"].startswith("lyricvideo/v_") and video.is_file() and rec["video_size"] == [1920, 1080]
     assert rec["video_original"] == {"video": None, "video_size": None}
     assert rec["lyric_video"]["style"] == "plain" and rec["lyric_video"]["lines"] == 3 and rec["lyric_video"]["lead"] == 0.7
+    assert rec["lyric_video"]["title_color"] == "#94A3B8" and rec["lyric_video"]["line_color"] == "#FFFFFF"   # none chosen
     assert _sha(sd / "source" / "audio.wav") == audio_before            # the audio is not touched
     assert not list((sd / "lyricvideo").glob("work*"))                   # scratch removed
     probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
@@ -141,6 +146,7 @@ def test_audio_only_song_gets_a_picture_and_can_drop_it_again(client, root, tmp_
     st = client.post(f"/api/songs/{sid}/lyric-video/use", json={"on": True}).json()
     assert st["active"] is True and _rec(sd)["video"] == rec["video"] and _rec(sd)["video_size"] == [1920, 1080]
     assert _rec(sd)["video_original"] == {"video": None, "video_size": None}
+    assert _rec(sd)["lyric_video"] == rec["lyric_video"]                 # the colours come back with it
 
     # deleting the song takes the lyric picture along
     assert client.delete(f"/api/songs/{sid}").status_code == 200
@@ -230,6 +236,87 @@ def test_lines_are_drawn_at_hd_size_over_a_small_or_squeezed_picture(client, roo
     squeezed.rename(wide)
     _make(client, sid2, style="overlay")
     assert _dims(sd2 / _rec(sd2)["video"]) == (1920, 1080, "1:1")
+
+
+def _near(path: Path, at: float, tmp: Path, box: tuple[float, float, float, float], color: tuple[int, int, int],
+          within: int = 60) -> tuple[int, tuple | None]:
+    """Pixels of the frame at `at` inside box whose colour is within `within` of `color`, and their bounding box."""
+    png = tmp / f"c_{path.stem}_{at}_{color}.png"
+    subprocess.run(FF + ["-ss", str(at), "-i", str(path), "-frames:v", "1", str(png)], check=True)
+    img = Image.open(png).convert("RGB")
+    w, h = img.size
+    crop = img.crop((int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)))
+    mask = Image.new("1", crop.size)
+    mask.putdata([sum((a - b) ** 2 for a, b in zip(px, color)) <= within ** 2 for px in crop.getdata()])
+    return sum(mask.getdata()), mask.getbbox()
+
+
+TITLE_BOX = (0.0, 0.0, 0.7, 0.25)
+
+
+def test_chosen_colours_for_the_title_and_the_lines(client, root, tmp_path):
+    """[2026-12-07] The title of the lyrics-only picture and the lines each take a chosen colour; the title is
+    bigger than before (72 px, was 44); the picture over the original has no title, only coloured lines."""
+    sid, sd = _song(client, root, video=None)
+    _make(client, sid, title_color="#ff5a5a", line_color="#FFD400")
+    rec = _rec(sd)
+    assert rec["lyric_video"]["title_color"] == "#FF5A5A" and rec["lyric_video"]["line_color"] == "#FFD400"
+    assert client.get(f"/api/songs/{sid}/lyric-video").json()["current"]["line_color"] == "#FFD400"
+    video = sd / rec["video"]
+    yellow, _ = _near(video, 1.6, tmp_path, MIDDLE, (255, 212, 0))
+    assert yellow > 500 and _white(video, 1.6, tmp_path, MIDDLE) < 50      # the line is yellow, not white
+    red, box = _near(video, 1.6, tmp_path, TITLE_BOX, (255, 90, 90))
+    assert red > 500 and box[0] >= 110 and box[3] - box[1] > 56, (red, box)  # a 44 px title is under 44 px tall
+    assert _near(video, 1.6, tmp_path, TITLE_BOX, (148, 163, 184), 30)[0] == 0   # not the default grey-blue
+
+    sid2, sd2 = _song(client, root, video="640x360")
+    _make(client, sid2, style="overlay", title_color="#FF0000", line_color="#00E5FF")
+    video2 = sd2 / _rec(sd2)["video"]
+    assert _near(video2, 2.5, tmp_path, BOTTOM, (0, 229, 255))[0] > 100
+    assert _near(video2, 2.5, tmp_path, (0.0, 0.0, 1.0, 1.0), (255, 0, 0), 90)[0] == 0   # no title over the picture
+
+
+def test_title_size_and_colour_on_the_lyrics_only_card(tmp_path):
+    import lyric_video
+    font = next((p for p in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "C:/Windows/Fonts/msjh.ttc",
+                             "C:/Windows/Fonts/msyh.ttc") if Path(p).is_file()), None)
+    if not font:
+        pytest.skip("no CJK font on this machine")
+
+    def title_box(title: str, color=(255, 0, 0)):
+        lyric_video.plain_background(tmp_path / "bg.png", font, title, color)
+        img = Image.open(tmp_path / "bg.png").convert("RGB")
+        mask = Image.new("1", img.size)
+        mask.putdata([px == color for px in img.getdata()])
+        return mask.getbbox()
+
+    box = title_box("河邊 Riverside")
+    assert box[0] >= 120 and 60 <= box[3] - box[1] <= 80, box                # 72 px characters
+    long = title_box("河邊 Riverside " * 4)
+    assert long[2] <= 1920 - 110 and long[3] - long[1] < box[3] - box[1]     # a long title is made smaller to fit
+    assert title_box("河邊", (148, 163, 184)) is not None                     # the default colour, as before
+    lyric_video.plain_background(tmp_path / "bg.png", font, "河邊")
+    assert (148, 163, 184) in Image.open(tmp_path / "bg.png").convert("RGB").getdata()
+
+
+def test_colour_values():
+    import lyric_video
+    from app import api_lyricvideo
+    assert lyric_video.rgb("#ff8800", "#FFFFFF") == (255, 136, 0) and lyric_video.hex_color((255, 136, 0)) == "#FF8800"
+    for bad in (None, "", "red", "#FFF", "#GGGGGG", 7):
+        assert lyric_video.rgb(bad, "#94A3B8") == (148, 163, 184)
+    # the worker and the routes agree on the defaults and on what is kept with the picture
+    assert (lyric_video.TITLE_COLOR, lyric_video.LINE_COLOR) == (api_lyricvideo.TITLE_COLOR_DEFAULT, api_lyricvideo.LINE_COLOR_DEFAULT)
+    assert lyric_video.RECORD_KEYS == api_lyricvideo.RECORD_KEYS
+    lines = [(1.0, 2.0, "風吹過了小河")]
+    font = next((p for p in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "C:/Windows/Fonts/msjh.ttc",
+                             "C:/Windows/Fonts/msyh.ttc") if Path(p).is_file()), None)
+    if not font:
+        pytest.skip("no CJK font on this machine")
+    style = lambda *c: next(x for x in lyric_video.ass_text(lines, "F", font, 1920, 1080, "plain", *c).splitlines()  # noqa: E731
+                            if x.startswith("Style: Lyric,")).split(",")
+    assert style()[3:6] == ["&H00FFFFFF", "&H000000FF", "&H000F172A"]     # white with the dark outline, as before
+    assert style((255, 212, 0))[3:6] == ["&H0000D4FF", "&H000000FF", "&H000F172A"]   # ASS writes blue, green, red
 
 
 def test_hd_size_rule():

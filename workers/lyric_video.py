@@ -6,9 +6,9 @@ and takes stay valid.
 
 Input: {"song_dir": "<abs>", "style": "plain"|"overlay", "lines": [{"start", "end", "text"}],
         "lead": seconds a line shows before it is sung, "font": "<abs font file>", "title": str,
-        "source_hash": str}
+        "title_color": "#RRGGBB", "line_color": "#RRGGBB", "source_hash": str}
 Two pictures:
-- "plain": a dark 1920x1080 card with the title, the line in the middle, 10 fps; the audio is
+- "plain": a dark 1920x1080 card with the title at the top left, the line in the middle, 10 fps; the audio is
   encoded from source/audio.wav (AAC 192k, as the import does for a song with a picture).
 - "overlay": the song's original picture with the line along the bottom, same frame rate; the audio
   stream of the original picture file is copied (bit-identical to what was played before). A picture
@@ -20,6 +20,7 @@ and remembers the original picture in "video_original" (nothing of the original 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import time
 import uuid
@@ -35,6 +36,20 @@ PLAIN_SIZE = (1920, 1080)
 PLAIN_FPS = 10       # one still line at a time: more frames only cost encoding time
 KEYFRAME_S = 2       # a keyframe every 2 s, so that jumping around in sing & record is quick
 HD_BOX = (1920, 1080)   # [2026-12-05] the lines over a small picture are drawn at this size, not the picture's
+RECORD_KEYS = ("file", "style", "lead", "lines", "title_color", "line_color", "made_at")   # kept in source.json
+TITLE_SIZE = 72         # [2026-12-07] the title of the lyrics-only picture (was 44; the lines are 92)
+TITLE_COLOR = "#94A3B8"   # the colours used when none is chosen (the look before they could be chosen)
+LINE_COLOR = "#FFFFFF"
+
+
+def rgb(text: object, default: str) -> tuple[int, int, int]:
+    """A colour written as #RRGGBB, as (r, g, b); `default` when `text` is not one."""
+    value = text if isinstance(text, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", text) else default
+    return int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16)
+
+
+def hex_color(c: tuple[int, int, int]) -> str:
+    return "#%02X%02X%02X" % c
 
 
 def shown_lines(lines: list, lead: float) -> list[tuple[float, float, str]]:
@@ -56,7 +71,8 @@ def shown_lines(lines: list, lead: float) -> list[tuple[float, float, str]]:
     return out
 
 
-def ass_text(lines: list[tuple[float, float, str]], family: str, font_path: str, w: int, h: int, style: str) -> str:
+def ass_text(lines: list[tuple[float, float, str]], family: str, font_path: str, w: int, h: int, style: str,
+             color: tuple[int, int, int] = (255, 255, 255)) -> str:
     def ts(sec: float) -> str:
         return f"{int(sec // 3600)}:{int(sec % 3600 // 60):02d}:{sec % 60:05.2f}"
 
@@ -67,13 +83,14 @@ def ass_text(lines: list[tuple[float, float, str]], family: str, font_path: str,
     ratio = line_ratio(font_path)
     outline, shadow = round(em * 0.09, 1), round(em * 0.04, 1)
     side = int((w - max_w) / 2)
+    primary = "&H00%02X%02X%02X" % (color[2], color[1], color[0])    # ASS colours are &HAABBGGRR
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 2",
             "ScaledBorderAndShadow: yes", "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
             "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
             "MarginR, MarginV, Encoding",
-            f"Style: Lyric,{family.replace(',', ' ')},{round(em * ratio)},&H00FFFFFF,&H000000FF,&H000F172A,&H80000000,"
+            f"Style: Lyric,{family.replace(',', ' ')},{round(em * ratio)},{primary},&H000000FF,&H000F172A,&H80000000,"
             f"-1,0,0,0,100,100,1,0,1,{outline},{shadow},{align},{side},{side},{margin_v},1",
             "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     body = []
@@ -85,7 +102,7 @@ def ass_text(lines: list[tuple[float, float, str]], family: str, font_path: str,
     return "\n".join(head + body) + "\n"
 
 
-def plain_background(path: Path, font_path: str, title: str) -> None:
+def plain_background(path: Path, font_path: str, title: str, color: tuple[int, int, int] = (148, 163, 184)) -> None:
     from PIL import Image, ImageDraw, ImageFont
     w, h = PLAIN_SIZE
     img = Image.new("RGB", (w, h))
@@ -96,12 +113,12 @@ def plain_background(path: Path, font_path: str, title: str) -> None:
         a, b, f = (top_c, mid_c, ratio / 0.6) if ratio < 0.6 else (mid_c, bot_c, (ratio - 0.6) / 0.4)
         draw.line([(0, y), (w, y)], fill=tuple(int(a[i] + (b[i] - a[i]) * f) for i in range(3)))
     if title:
-        size = 44
+        size = TITLE_SIZE
         font = ImageFont.truetype(font_path, size)
         while font.getlength(title) > w - 240 and size > 24:
             size -= 4
             font = ImageFont.truetype(font_path, size)
-        draw.text((120, 84), title, font=font, fill=(148, 163, 184))
+        draw.text((120, 84), title, font=font, fill=color)
     img.save(path)
 
 
@@ -177,6 +194,7 @@ def main() -> None:
         if style == "overlay" and not (picture and picture.is_file()):
             protocol.fail("lyricvideo_no_picture", "")
         lead = max(0.0, min(3.0, float(data.get("lead") or 0)))
+        title_c, line_c = rgb(data.get("title_color"), TITLE_COLOR), rgb(data.get("line_color"), LINE_COLOR)
         lines = shown_lines([x for x in (data.get("lines") or []) if isinstance(x, dict)], lead)
         if not lines:
             protocol.fail("lyricvideo_lines", "")
@@ -212,13 +230,13 @@ def main() -> None:
             seconds = float(probe(audio).get("duration") or 0)
             if seconds <= 0:
                 protocol.fail("song_has_no_audio", "")
-            plain_background(work / "background.png", str(work / "font.ttc"), str(data.get("title") or ""))
+            plain_background(work / "background.png", str(work / "font.ttc"), str(data.get("title") or ""), title_c)
             inputs = ["-framerate", str(PLAIN_FPS), "-i", "background.png", "-i", str(audio)]
             graph = "[0:v]loop=loop=-1:size=1,subtitles=filename=lyrics.ass:fontsdir=.,format=yuv420p[v]"
             tail = ["-map", "1:a:0", "-t", f"{seconds:.3f}", "-r", str(PLAIN_FPS), "-c:a", "aac", "-b:a", "192k"]
             fps = float(PLAIN_FPS)
         tail += ["-g", str(max(2, round(fps * KEYFRAME_S)))]
-        (work / "lyrics.ass").write_text(ass_text(lines, family, str(work / "font.ttc"), w, h, style), encoding="utf-8")
+        (work / "lyrics.ass").write_text(ass_text(lines, family, str(work / "font.ttc"), w, h, style, line_c), encoding="utf-8")
 
         protocol.progress(3, "quickmv_render", "")
         used, gpu_errors = encode(inputs, graph, tail, work, seconds)
@@ -238,6 +256,7 @@ def main() -> None:
         rel = f"lyricvideo/{name}"
         size = [int(mv.get("width") or w), int(mv.get("height") or h)]
         info_out = {"schema_version": 1, "file": rel, "style": style, "lead": round(lead, 2), "lines": len(lines),
+                    "title_color": hex_color(title_c), "line_color": hex_color(line_c),
                     "video_size": size, "duration": round(float(made.get("duration") or seconds), 2),
                     "bytes": (out_dir / name).stat().st_size, "encoder": used,
                     **({"gpu_error": " | ".join(gpu_errors)} if gpu_errors and used == "libx264" else {}),
@@ -247,7 +266,7 @@ def main() -> None:
         if not active:
             now["video_original"] = {"video": now.get("video"), "video_size": now.get("video_size")}
         now["video"], now["video_size"] = rel, size
-        now["lyric_video"] = {k: info_out[k] for k in ("file", "style", "lead", "lines", "made_at")}
+        now["lyric_video"] = {k: info_out[k] for k in RECORD_KEYS}
         write_json(src_json, now)
         for old in out_dir.glob("v_*.mp4"):   # earlier lyric pictures of this song (a player may still hold one)
             if old.name != name:
