@@ -361,6 +361,7 @@ a { color:var(--accent); }
 <p>Model names use English letters, digits and <code>_ . -</code>. A folder whose name has other characters is skipped; import it on its own and type a name.</p>
 <p>The <b>convergence</b> panel shows a model's training: mel loss per epoch with a 5-epoch average, grid values and the value under the mouse, and a verdict (still improving / levelled off / rising again, compare an earlier version). The list below it has the kept epoch versions with their size: <b>Use this version</b> selects it in the model list, 🗑 deletes it (the final version stays). While a model trains, the curve updates live.</p>
 <h3>Train a voice model</h3>
+<p><b>Needs an NVIDIA graphics card</b>: AMD, Intel and other graphics cards are not used for AI work, so training runs on the CPU and may be too slow to finish.</p>
 <ol>
 <li>Type a model name (default <code>My_Voice_Ver1</code>), add recordings (upload files, or type folders/files on this computer, one per line), or press <b>⚡ Use this song's separated vocals</b>. Clean solo singing or speech, about 10 minutes or more in total, works best. Use only your own voice, or a voice whose owner agreed.</li>
 <li>Defaults: 100 epochs (buttons 30 / 100 / 200), batch 8, a version saved every 10 epochs, 40 kHz.</li>

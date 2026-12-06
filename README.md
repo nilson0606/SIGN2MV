@@ -63,6 +63,8 @@ Every change is listed in the [CHANGELOG](CHANGELOG.md).
 - About 10 GB of downloads for the first install, kept inside the folder.
 - AI work (separation, voice conversion, training, Whisper) uses an NVIDIA graphics card through CUDA
   when present, otherwise the CPU (much slower). Developed on an RTX 4060 Laptop GPU (8 GB).
+- Training a voice model needs an NVIDIA graphics card in practice: AMD, Intel and other graphics cards are not
+  used for AI work, so training runs on the CPU and may be too slow to finish.
 - MV video encoding tries the graphics card encoders in turn — NVIDIA (NVENC, driver 570 or newer),
   AMD (AMF), Intel (Quick Sync) — then the CPU. The installer reports which one works.
 - A microphone for sing & record.

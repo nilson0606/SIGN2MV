@@ -42,8 +42,8 @@ def _read() -> dict[str, str | None]:
 
 # ---- "check for updates" on the home page: ask GitHub how far the latest published release is ahead of this
 # copy. Only reads public information; nothing is downloaded or changed (updating stays the manual copy-over).
-# Releases are named by date (2026.11.12, 2026.11.12.2, ...) and carry SIGN2MV.zip (tools/release.py); before the
-# first release the comparison is with main.
+# Releases carry SIGN2MV.zip: dated ones (2026.11.12 ... 2026.12.02), then v1.0.0 and on; any tag name works
+# here, since the tag is only used as a git ref. Before the first release the comparison is with main.
 REPO = "nilson0606/SIGN2MV"
 REPO_URL = f"https://github.com/{REPO}"
 DOWNLOAD_URL = f"{REPO_URL}/releases/latest/download/SIGN2MV.zip"

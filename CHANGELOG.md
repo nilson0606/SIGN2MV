@@ -2,13 +2,19 @@
 
 ## Unreleased
 
+## v1.0.0 (2026-12-06)
+
+First official release; the dated releases before it (2026.11.12 to 2026.12.02) led up to it.
+
+- README and manual: training a voice model needs an NVIDIA graphics card in practice; AMD, Intel and other graphics
+  cards are not used for AI work, so training runs on the CPU and may be too slow to finish.
 - Library, lyrics over the original picture: the lines were drawn at the picture's own size, so over a 320x240
   picture they were 12 pixels tall and blurred together with the picture when the player enlarged it. A picture
   smaller than 1920x1080 is now enlarged to fit it first (aspect kept, square pixels, so DVD-style wide pixels no
   longer stretch the lines) and the lines are drawn sharp at that size. Larger pictures are unchanged. Remake an
   existing lyric picture to get the sharp lines; files get bigger (a 4.6-minute 320x240 song: 12 MB -> about 54 MB).
-- Sing page, post-production: remove `studio_bright` and add a 4-preset dry-studio Gemini suite — **💎 Studio Bright
-  (Gemini)** (`studio_bright_gemini`), **🔥 Studio Warm & Rich (Gemini)** (`studio_warm_gemini`), **⚡ Modern Tight
+- Sing page, post-production: add a 4-preset dry-studio Gemini suite — **💎 Studio Bright (Gemini)**
+  (`studio_bright_gemini`), **🔥 Studio Warm & Rich (Gemini)** (`studio_warm_gemini`), **⚡ Modern Tight
   Pop (Gemini)** (`studio_punch_gemini`), and **🫧 Silky Smooth Highs (Gemini)** (`studio_silky_gemini`) — expanding
   the mastering preset list to 10 presets backed by four new DSP modules in `recording-soften.mjs`: `clarity` (280 Hz
   mud cut, 3.6 kHz presence lift, 4.8–15 kHz harmonic exciter, 8.5 kHz shimmer), `warmth` (185 Hz chest body,
@@ -16,10 +22,6 @@
   symmetrical waveshaper rounder, 11 kHz silky shelf), and `punch` (NY 10:1 parallel compression + invisible 19/29 ms
   stereo micro-space), with `post-clarity`, `post-warmth`, `post-deharsh`, `post-punch` sliders, A/B diffs, i18n, and
   manuals.
-- Sing page, post-production: a seventh one-click preset, **🔆 Studio Bright** (`studio_bright`), for takes that
-  record dull. It is Studio Clear & Tight with light de-essing (15%), a +4 dB high shelf, 60% Air, no doubler and a
-  brighter reverb. Measured on one real take, 5 kHz and up comes out about as bright as the song's separated
-  original vocal (Studio Clear & Tight stays about 3 dB darker there); 3.5–5 kHz is still about 2.5 dB under it.
 - MV picture cards (`極簡_SVG` & `極簡_gemini`):
   - Add 16 full-canvas architectural/environmental scene worlds (`card_gemini_svg_worlds.py`, `card_gemini_worlds.py`)
     stylised across modern, ancient, cute, and scifi engines (`amusement`, `observatory`, `lighthouse_cliff`,
@@ -46,7 +48,7 @@
     compressor tier, `1.8 kHz` vocal-pocket Backing Ducking (`ducking`), about -14 dBFS average-level normalization
     (50 ms active-window RMS above -45 dBFS) with a `-0.5 dBFS` soft peak clipper (`normalizeAudioBuffer`), and fast
     `previewWindow` clip rendering for A/B audition.
-  - Streamlined the UI (`index.html`, `recording-scenes.mjs`, `recording-post.mjs`) with 6 one-click Studio Master
+  - Streamlined the UI (`index.html`, `recording-scenes.mjs`, `recording-post.mjs`) with one-click Studio Master
     Presets (`studioMasterPresets`, including Studio Clear & Tight low-reverb pop), 6 high-contrast tonal emotions, 7
     curated reverb/scene presets, collapsed secondary fine knobs and legacy `vocalSoftening`, approximate A/B loudness
     matching kept on by default (hinting to uncheck when comparing level changes from compression), and an unsaved-edits
