@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Sing page, post-production: fix `vocalEffects()` default-echo normalization and align HTML slider `step` increments
+  (`#post-hpf`, `#post-reverb-decay`, `#post-reverb-brightness`, plus `studio_silky_gemini` `deessHz`) so all 10 studio
+  mastering presets and all 7 spatial scenes stay selected in their dropdowns cleanly instead of snapping back to
+  custom.
+
 ## v1.0.0 (2026-12-06)
 
 First official release; the dated releases before it (2026.11.12 to 2026.12.02) led up to it.

@@ -390,7 +390,7 @@
         </div>
         <h3>低切・光澤・加厚・讓位與標準化</h3>
         <div class="post-eq-grid">
-          <div><label for="post-hpf">低切濾波 (HPF) <output id="post-hpf-value">0 Hz（關閉）</output></label><input id="post-hpf" type="range" min="0" max="180" step="10" value="0"><p class="help">切掉麥克風冷氣轟鳴、噴麥噗噗聲與桌面低頻震動，建議 80～100 Hz。</p></div>
+          <div><label for="post-hpf">低切濾波 (HPF) <output id="post-hpf-value">0 Hz（關閉）</output></label><input id="post-hpf" type="range" min="0" max="180" step="5" value="0"><p class="help">切掉麥克風冷氣轟鳴、噴麥噗噗聲與桌面低頻震動，建議 80～100 Hz。</p></div>
           <div><label for="post-clarity">清亮通透／消悶激勵 <output id="post-clarity-value">0%（關閉）</output></label><input id="post-clarity" type="range" min="0" max="100" step="5" value="0"><p class="help">280 Hz 消悶去桶音＋3.6 kHz 咬字提亮＋高頻專屬諧波激勵，明顯打開悶音又不刺耳，建議 50～85%。</p></div>
           <div><label for="post-warmth">真空管磁厚／去刺耳 <output id="post-warmth-value">0%（關閉）</output></label><input id="post-warmth" type="range" min="0" max="100" step="5" value="0"><p class="help">185 Hz 胸腔共鳴＋偶次諧波真空管暖飽＋2.9 kHz 收斂尖刺，讓單薄歌聲更磁性厚實，建議 40～80%。</p></div>
           <div><label for="post-deharsh">絲滑去刺耳／高音柔順 <output id="post-deharsh-value">0%（關閉）</output></label><input id="post-deharsh" type="range" min="0" max="100" step="5" value="0"><p class="help">3.1 kHz 消刺柔化＋220 Hz 絲絨厚度＋11 kHz 細膩高音光澤，尖亮人聲不刺耳，建議 50～85%。</p></div>
@@ -411,7 +411,7 @@
         </div>
         <div class="post-eq-grid">
           <div><label for="post-reverb-space">空間類型</label><select id="post-reverb-space" aria-describedby="post-reverb-space-help"><option value="studio">錄音室 · 貼近短尾</option><option value="room">房間 · 自然真實</option><option value="plate">板式 · 明亮流行（推薦）</option><option value="hall" selected>大廳 · 寬廣抒情</option><option value="church">教堂 · 柔和長尾</option><option value="dream">夢幻空間 · 漂浮空靈</option></select><p id="post-reverb-space-help" class="help">寬廣、柔和，尾音逐漸鋪開，適合抒情歌。</p></div>
-          <div><label for="post-reverb-decay">尾音長度 <output id="post-reverb-decay-value">1.8 秒</output></label><input id="post-reverb-decay" type="range" min="0.2" max="10" step="0.1" value="1.8" aria-describedby="post-reverb-decay-help"><p id="post-reverb-decay-help" class="help">0.2～10 秒；長尾音搭配留白的保留結束時間最完整。</p></div>
+          <div><label for="post-reverb-decay">尾音長度 <output id="post-reverb-decay-value">1.8 秒</output></label><input id="post-reverb-decay" type="range" min="0.2" max="10" step="0.05" value="1.8" aria-describedby="post-reverb-decay-help"><p id="post-reverb-decay-help" class="help">0.2～10 秒；長尾音搭配留白的保留結束時間最完整。</p></div>
           <div><label for="post-echo-amount">回聲 Delay 音量 <output id="post-echo-amount-value">0%</output></label><input id="post-echo-amount" type="range" min="0" max="100" step="1" value="0"><p class="help">預設 0%；抒情或空靈副歌可調 8～15%。</p></div>
         </div>
         <details id="post-advanced-fine-panel" class="post-repair-panel"><summary><strong>進階微調與局部段落控制</strong><span>預延遲 · 明亮／寬度 · 齒音頻率 · 回聲細節 · 局部音量／淡出／效果 · 歌聲柔化</span></summary>
@@ -419,7 +419,7 @@
             <div><label for="post-deess-hz">齒音偵測頻率 <output id="post-deess-hz-value">6000 Hz</output></label><input id="post-deess-hz" type="range" min="3000" max="10000" step="250" value="6000"><p class="help">3～10 kHz；降低處理較低刺耳音，升高針對細尖「ㄙ」聲。</p></div>
             <div><label for="post-softening">舊版歌聲柔化（已不建議單獨開強）</label><select id="post-softening" disabled><option value="off">關閉（預設，改用空氣感＋齒音抑制）</option><option value="light">輕度（柔和一點）</option><option value="medium">中度（明顯溫潤）</option><option value="strong">強烈（厚柔、較暗）</option></select></div>
             <div><label for="post-reverb-predelay">殘響預延遲 <output id="post-reverb-predelay-value">25 ms</output></label><input id="post-reverb-predelay" type="range" min="0" max="500" step="1" value="25"></div>
-            <div><label for="post-reverb-brightness">殘響明亮度 <output id="post-reverb-brightness-value">0</output></label><input id="post-reverb-brightness" type="range" min="-100" max="100" step="5" value="0"></div>
+            <div><label for="post-reverb-brightness">殘響明亮度 <output id="post-reverb-brightness-value">0</output></label><input id="post-reverb-brightness" type="range" min="-100" max="100" step="1" value="0"></div>
             <div><label for="post-reverb-width">殘響立體寬度 <output id="post-reverb-width-value">100%</output></label><input id="post-reverb-width" type="range" min="0" max="100" step="5" value="100"></div>
             <div><label for="post-echo-time">回聲間隔 <output id="post-echo-time-value">300 ms</output></label><input id="post-echo-time" type="range" min="80" max="1000" step="10" value="300"></div>
             <div><label for="post-echo-repeats">回聲重複次數 <output id="post-echo-repeats-value">3 次</output></label><input id="post-echo-repeats" type="range" min="1" max="8" step="1" value="3"></div>

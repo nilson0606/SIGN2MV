@@ -100,13 +100,14 @@ export function vocalEffects(value={},duration=3600) {
   const tone={brightness:number(value.reverbTone?.brightness,0,-100,100,'殘響明亮度'),width:number(value.reverbTone?.width,100,0,100,'殘響寬度（%）')};
   const echo={amount:number(value.echo?.amount,0,0,100,'回聲音量（%）'),timeMs:number(value.echo?.timeMs,300,80,1000,'回聲間隔（ms）'),repeats:number(value.echo?.repeats,3,1,8,'回聲次數'),feedback:number(value.echo?.feedback,40,0,80,'回聲保留比例（%）'),pingPong:value.echo?.pingPong??false};
   if(!Number.isInteger(echo.repeats)||typeof echo.pingPong!=='boolean')throw Error('回聲次數需為整數，左右交替需為開關。');
+  const customEcho=echo.amount||echo.timeMs!==300||echo.repeats!==3||echo.feedback!==40||echo.pingPong;
   if(!Array.isArray(value.effectRegions??[])||(value.effectRegions?.length??0)>20)throw Error('局部效果最多 20 個區段。');
   const effectRegions=(value.effectRegions??[]).map(r=>({start:number(r.start,NaN,0,duration,'效果開始秒數'),end:number(r.end,NaN,0,duration,'效果結束秒數'),reverb:number(r.reverb,reverb,0,100,'區段殘響（%）'),echo:number(r.echo,echo.amount,0,100,'區段回聲（%）'),decay:number(r.decay,profile.decay,.2,10,'區段尾音（秒）')})).sort((a,b)=>a.start-b.start);
   for(let i=0;i<effectRegions.length;i++)if(effectRegions[i].end<=effectRegions[i].start||(i&&effectRegions[i].start<effectRegions[i-1].end))throw Error('局部效果結束需晚於開始，且區段不可重疊。');
   return {
     version:1,eq,compression,reverb,regions,
     ...(hpfHz?{hpfHz}:{}),...(clarity?{clarity}:{}),...(warmth?{warmth}:{}),...(deharsh?{deharsh}:{}),...(punch?{punch}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(normalize?{normalize:true}:{}),
-    ...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(value.echo||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{}),
+    ...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(customEcho||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{}),
   };
 }
 // Equal-power curve (sine/cosine): sounds even all the way down, unlike a straight line that seems to drop off at the end.

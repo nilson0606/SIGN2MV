@@ -144,7 +144,7 @@ export const studioMasterPresets={
     label:'🫧 絲滑耐聽高音（Gemini · 去刺耳絲絨／零回聲）',
     help:'95 Hz 低切＋3.1 kHz 動態消刺柔化（絲滑 80%）＋220 Hz 絲絨厚度＋11 kHz 細膩高音空氣感（空氣 40%）＋去齒音 40%＋極短 5% 房間反射、零回聲，尖亮高音不刺耳、長時間聽更滑順。',
     effects:{
-      hpfHz:95,cleanup:{noise:35,deess:40,deessHz:7200,breath:25},
+      hpfHz:95,cleanup:{noise:35,deess:40,deessHz:7250,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
       eq:{low:1,mid:-1,high:1},warmth:25,deharsh:80,air:40,compression:'light',doubler:0,ducking:35,
       reverb:5,reverbOptions:{space:'room',decay:.45,preDelayMs:10},reverbTone:{brightness:-5,width:65},
