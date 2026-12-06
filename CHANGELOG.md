@@ -2,13 +2,18 @@
 
 ## Unreleased
 
+## v1.1.0 (2026-12-07)
+
 - Sing page, post-production: fix A/B clip audition "Approximate loudness matching" (audition preview only; saved
   renders unchanged) to pre-render the paired slot on first playback and align using ITU-R BS.1770 K-weighted
   gated loudness (`tests/test_sing_presets.py`).
 - Sing page, post-production: add collapsible **🩺 Auto-Rescue Fixes** checkbox panel (`#post-rescue-panel`) with 5
   adaptive offline vocal fixes in `recording-repair.mjs` (`harshHighs` with 1.0–2.1 kHz throat-squeeze relief,
   2.2–5.2 kHz de-harsh, and momentary `-1.6 dB` diffuse cushion; plus `loudPeaks`, `weakNotes`, `muddyBoxy`, and
-  `plosives`) that leave well-sung phrases untouched and stack cleanly with presets; tested in `tests/test_sing_presets.py`.
+  `plosives`) that leave well-sung phrases untouched and stack cleanly with presets; tested in
+  `tests/test_sing_presets.py`.
+- Tests: `tests/test_sing_presets.py` (run with Node) checks the sing page modules' syntax, that every studio preset
+  and space scene round-trips through the page's sliders and stays selected, and the vocal DSP graphs.
 
 ## v1.0.1 (2026-12-06)
 
