@@ -1,5 +1,5 @@
 import {recordingSceneSuffix,recordingEmotionSuffix} from './recording-scenes.mjs';
-import {savedRepairSettings,repairSettings} from './recording-repair.mjs';
+import {savedRepairSettings,repairSettings,rescueOptions} from './recording-repair.mjs';
 // Graded timbre effect on the singer bus: shelf + presence dip + high cut.
 // This softens bright/breathy texture; it does not isolate or remove breath sounds.
 const presets={off:{label:'關閉',maxDb:0},light:{label:'輕度',baseDb:2,maxDb:5,shelf:3500,presence:1,cutoff:12000},medium:{label:'中度',baseDb:5,maxDb:11,shelf:2800,presence:3,cutoff:7500},strong:{label:'強烈',baseDb:10,maxDb:18,shelf:2000,presence:6,cutoff:4500}};
@@ -39,6 +39,8 @@ export function recordingEffectsSuffix(meta) {
   const repair=repairSettings(effects);
   for(const [key,label] of [['noise','降噪'],['deess','齒音'],['breath','呼吸降低']])if(repair.cleanup[key])parts.push(`${label}${repair.cleanup[key]}%`);
   if(repair.pitchCorrection.amount)parts.push(`音準修正${repair.pitchCorrection.amount}%_${repair.pitchCorrection.target==='reference'?'原唱基準':'最近半音'}`);
+  const rescueTags=rescueOptions.filter(({key})=>repair.rescue[key]).map(({tag})=>tag);
+  if(rescueTags.length)parts.push('補救_'+rescueTags.join('+'));
   if(Number.isFinite(effects.reverb)&&effects.reverb>0)parts.push(`殘響${effects.reverb}%`);
   if(effects.reverb>0&&effects.reverbOptions){const r=reverbProfile(effects.reverbOptions);parts.push(`${reverbSpaces[r.space]}${r.decay}s`, `預延遲${r.preDelayMs}ms`);}
   if(effects.reverbTone?.brightness)parts.push(`殘響明亮${signed(effects.reverbTone.brightness)}`);

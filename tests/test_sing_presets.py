@@ -339,3 +339,194 @@ assert.deepEqual(p.delays, [0.019, 0.029]);
 assert.deepEqual(p.pans, [-0.7, 0.7]);
 """
     )
+
+
+def test_sing_auto_rescue_dsp() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const singDir = process.argv[1];
+const repair = await import(pathToFileURL(path.join(singDir, 'recording-repair.mjs')).href);
+const soften = await import(pathToFileURL(path.join(singDir, 'recording-soften.mjs')).href);
+const audition = await import(pathToFileURL(path.join(singDir, 'recording-audition.mjs')).href);
+const i18n = await import(pathToFileURL(path.join(singDir, 'i18n-catalog.mjs')).href);
+
+// 1. HTML checkboxes, settings normalization, filename suffix, A/B diffs, and i18n
+const html = fs.readFileSync(path.join(singDir, 'index.html'), 'utf8');
+assert.ok(html.includes('id="post-rescue-panel"'), 'Missing collapsible #post-rescue-panel');
+for (const opt of repair.rescueOptions) {
+  assert.ok(html.includes(`id="post-rescue-${opt.id}"`), `Missing checkbox #post-rescue-${opt.id}`);
+}
+const allOff = soften.vocalEffects({ rescue: Object.fromEntries(repair.rescueOptions.map((o) => [o.key, false])) });
+assert.equal(allOff.rescue, undefined, 'All-false rescue must omit the rescue key');
+
+const withHarsh = soften.vocalEffects({ rescue: { harshHighs: true, loudPeaks: true } });
+assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false });
+const sfx = soften.recordingEffectsSuffix({ vocalEffects: withHarsh, postVolume: {} });
+assert.ok(sfx.includes('補救_高音消刺+爆音壓穩'), sfx);
+
+const diffs = audition.settingDifferences(
+  { effects: { rescue: { harshHighs: true } } },
+  { effects: {} },
+);
+assert.ok(diffs.some((d) => d.label === '高音刺耳緊繃自動消刺' && d.a === '開啟' && d.b === '關閉'));
+
+for (const key of [
+  '🩺 常見瑕疵自動補救（打勾自動偵測）',
+  '高音刺耳緊繃自動消刺',
+  '高音爆大聲自動壓穩',
+  '小聲句尾／氣虛自動補亮',
+  '鼻音／胸悶混濁自動消悶',
+  '低頻噴麥／噗噗聲自動消除',
+  '全部取消勾選',
+]) {
+  assert.ok(typeof i18n.messages[key] === 'string' && i18n.messages[key].length > 0, `Missing i18n: ${key}`);
+}
+
+// 2. Synthetic 48 kHz audio verification for all 5 adaptive DSP toggles
+const fsHz = 48000;
+const makeSignal = (durSec, fn) => {
+  const buf = new Float32Array(Math.round(durSec * fsHz));
+  for (let i = 0; i < buf.length; i++) buf[i] = fn(i / fsHz);
+  return buf;
+};
+const rmsDb = (arr, s0, s1) => {
+  const a = Math.round(s0 * fsHz), b = Math.round(s1 * fsHz);
+  let sum = 0;
+  for (let i = a; i < b; i++) sum += arr[i] * arr[i];
+  return 20 * Math.log10(Math.max(1e-8, Math.sqrt(sum / Math.max(1, b - a))));
+};
+const synthVoice = (t, f0, amp) => amp * (0.7 * Math.sin(2 * Math.PI * f0 * t) + 0.3 * Math.sin(4 * Math.PI * f0 * t));
+
+// 2a. harshHighs: attenuates loud 3.2 kHz shrill spike, spares normal 300 Hz verse & 10 kHz air
+{
+  const sig = makeSignal(2.2, (t) => {
+    if (t < 1.1) return synthVoice(t, 300, 0.08);
+    if (t < 1.7) return synthVoice(t, 300, 0.08) + 0.16 * Math.sin(2 * Math.PI * 3200 * t);
+    return synthVoice(t, 300, 0.08) + 0.04 * Math.sin(2 * Math.PI * 10000 * t);
+  });
+  const res = repair.repairChannels([sig], fsHz, { rescue: { harshHighs: true } });
+  const out = res.channels[0];
+  const verseDrop = rmsDb(sig, 0.2, 0.9) - rmsDb(out, 0.2, 0.9);
+  const harshDrop = rmsDb(sig, 1.2, 1.6) - rmsDb(out, 1.2, 1.6);
+  const airDelta = Math.abs(rmsDb(out, 1.85, 2.1) - rmsDb(sig, 1.85, 2.1));
+  assert.ok(Math.abs(verseDrop) < 0.6, `harshHighs altered clean verse by ${verseDrop} dB`);
+  assert.ok(harshDrop >= 2.5, `harshHighs attenuation too small: ${harshDrop} dB`);
+  assert.ok(airDelta < 0.8, `harshHighs muffled 10 kHz air tail by ${airDelta} dB`);
+}
+
+// 2a-2. harshHighs throat squeeze (1.0-2.1 kHz): relieves pinched mid-high push + momentary step-back cushion
+{
+  const sig = makeSignal(2.0, (t) => {
+    if (t < 1.1) return synthVoice(t, 300, 0.08);
+    return 0.045 * Math.sin(2 * Math.PI * 300 * t) + 0.14 * Math.sin(2 * Math.PI * 1500 * t);
+  });
+  const res = repair.repairChannels([sig], fsHz, { rescue: { harshHighs: true } });
+  const out = res.channels[0];
+  const verseDrop = Math.abs(rmsDb(sig, 0.2, 0.9) - rmsDb(out, 0.2, 0.9));
+  const squeezeDrop = rmsDb(sig, 1.25, 1.75) - rmsDb(out, 1.25, 1.75);
+  assert.ok(verseDrop < 0.6, `harshHighs squeeze relief altered relaxed verse by ${verseDrop} dB`);
+  assert.ok(squeezeDrop >= 2.0, `harshHighs throat squeeze relief too small: ${squeezeDrop} dB`);
+}
+
+// 2b. loudPeaks & weakNotes: tames +10 dB burst, lifts -10 dB pitched ending, leaves normal verse & silence intact
+{
+  const sig = makeSignal(2.4, (t) => {
+    if (t < 0.9) return synthVoice(t, 330, 0.08);
+    if (t < 1.4) return synthVoice(t, 330, 0.28);
+    if (t < 2.0) return synthVoice(t, 330, 0.025);
+    return 0;
+  });
+  const res = repair.repairChannels([sig], fsHz, { rescue: { loudPeaks: true, weakNotes: true } });
+  const out = res.channels[0];
+  const normalDelta = Math.abs(rmsDb(out, 0.2, 0.7) - rmsDb(sig, 0.2, 0.7));
+  const peakDrop = rmsDb(sig, 1.0, 1.3) - rmsDb(out, 1.0, 1.3);
+  const weakLift = rmsDb(out, 1.55, 1.9) - rmsDb(sig, 1.55, 1.9);
+  const silenceOut = rmsDb(out, 2.15, 2.35);
+  assert.ok(normalDelta < 0.6, `loudPeaks/weakNotes changed normal phrase by ${normalDelta} dB`);
+  assert.ok(peakDrop >= 3.0, `loudPeaks attenuation too small: ${peakDrop} dB`);
+  assert.ok(weakLift >= 1.5, `weakNotes lift too small: ${weakLift} dB`);
+  assert.ok(silenceOut < -70, `weakNotes raised silence floor to ${silenceOut} dBFS`);
+}
+
+// 2c. muddyBoxy: attenuates 300 Hz excess mud while sparing clear 1.2 kHz voice
+{
+  const sig = makeSignal(1.8, (t) => {
+    if (t < 0.9) return 0.08 * Math.sin(2 * Math.PI * 1200 * t);
+    return 0.16 * Math.sin(2 * Math.PI * 300 * t) + 0.03 * Math.sin(2 * Math.PI * 1200 * t);
+  });
+  const res = repair.repairChannels([sig], fsHz, { rescue: { muddyBoxy: true } });
+  const out = res.channels[0];
+  const cleanDelta = Math.abs(rmsDb(out, 0.2, 0.7) - rmsDb(sig, 0.2, 0.7));
+  const mudDrop = rmsDb(sig, 1.05, 1.65) - rmsDb(out, 1.05, 1.65);
+  assert.ok(cleanDelta < 0.5, `muddyBoxy changed clear 1.2 kHz phrase by ${cleanDelta} dB`);
+  assert.ok(mudDrop >= 2.0, `muddyBoxy attenuation too small: ${mudDrop} dB`);
+}
+
+// 2d. plosives: suppresses 70 Hz sub-bass pop burst while sparing 440 Hz singing
+{
+  const sig = makeSignal(1.8, (t) => {
+    if (t < 0.9) return synthVoice(t, 440, 0.08);
+    return 0.25 * Math.sin(2 * Math.PI * 70 * t) + synthVoice(t, 440, 0.03);
+  });
+  const res = repair.repairChannels([sig], fsHz, { rescue: { plosives: true } });
+  const out = res.channels[0];
+  const cleanDelta = Math.abs(rmsDb(out, 0.2, 0.7) - rmsDb(sig, 0.2, 0.7));
+  const popDrop = rmsDb(sig, 1.05, 1.65) - rmsDb(out, 1.05, 1.65);
+  assert.ok(cleanDelta < 0.5, `plosives changed clean 440 Hz phrase by ${cleanDelta} dB`);
+  assert.ok(popDrop >= 5.0, `plosives attenuation too small: ${popDrop} dB`);
+}
+"""
+    )
+
+
+def test_sing_audition_loudness_matching() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const singDir = process.argv[1];
+const audition = await import(pathToFileURL(path.join(singDir, 'recording-audition.mjs')).href);
+
+const fsHz = 48000;
+const mkBuf = (durSec, fn) => {
+  const arr = new Float32Array(Math.round(durSec * fsHz));
+  for (let i = 0; i < arr.length; i++) arr[i] = fn(i / fsHz);
+  return {
+    sampleRate: fsHz,
+    numberOfChannels: 1,
+    length: arr.length,
+    getChannelData: () => arr,
+  };
+};
+
+// 1. Unmatched always returns unity
+const quiet = mkBuf(1.0, (t) => 0.1 * Math.sin(2 * Math.PI * 2000 * t));
+const loud = mkBuf(1.0, (t) => 0.2 * Math.sin(2 * Math.PI * 2000 * t));
+assert.deepEqual(audition.comparisonLevels([quiet, loud], false), [1, 1]);
+
+// 2. Matched tones halve amplitude cleanly without boosting quiet clip above 1
+const matchedLevels = audition.comparisonLevels([quiet, loud], true);
+assert.equal(matchedLevels[0], 1);
+assert.ok(Math.abs(matchedLevels[1] - 0.5) < 0.02, `Expected ~0.5, got ${matchedLevels[1]}`);
+
+// 3. K-weighting prioritizes 2.5 kHz vocal presence over equal-RMS 80 Hz sub-bass
+const sub = mkBuf(1.0, (t) => 0.1 * Math.sin(2 * Math.PI * 80 * t));
+const pres = mkBuf(1.0, (t) => 0.1 * Math.sin(2 * Math.PI * 2500 * t));
+const kLevels = audition.comparisonLevels([sub, pres], true);
+assert.equal(kLevels[0], 1);
+assert.ok(kLevels[1] < 0.7, `K-weighted pres attenuation expected < 0.7, got ${kLevels[1]}`);
+
+// 4. Relative gating ignores leading/trailing silence padding
+const padded = mkBuf(1.5, (t) => (t >= 0.5 ? 0.1 * Math.sin(2 * Math.PI * 2000 * t) : 0));
+const gateLevels = audition.comparisonLevels([quiet, padded], true);
+assert.ok(Math.abs(gateLevels[0] - gateLevels[1]) < 0.05, `Silence gating skewed levels: ${gateLevels}`);
+"""
+    )
+

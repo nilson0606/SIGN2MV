@@ -24,6 +24,8 @@ export function settingDifferences(a,b,{includeBacking=true}={}){
   add('伴奏人聲讓位',x.ducking??0,y.ducking??0,unit('%'));
   add('響度標準化',x.normalize??false,y.normalize??false,v=>v?'開啟':'關閉');
   for(const [key,label,fallback,suffix] of [['noise','降噪強度',0,'%'],['deess','齒音抑制',0,'%'],['deessHz','齒音偵測頻率',6000,' Hz'],['breath','呼吸聲降低',0,'%']])add(label,x.cleanup?.[key]??fallback,y.cleanup?.[key]??fallback,unit(suffix));
+  const toggle=v=>v?'開啟':'關閉';
+  for(const [key,label] of [['harshHighs','高音刺耳緊繃自動消刺'],['loudPeaks','高音爆大聲自動壓穩'],['weakNotes','小聲句尾／氣虛自動補亮'],['muddyBoxy','鼻音／胸悶混濁自動消悶'],['plosives','低頻噴麥／噗噗聲自動消除']])add(label,x.rescue?.[key]??false,y.rescue?.[key]??false,toggle);
   const p=x.pitchCorrection??{},q=y.pitchCorrection??{};
   add('音準修正強度',p.amount??0,q.amount??0,unit('%'));
   add('音準修正目標',p.target??'chromatic',q.target??'chromatic',v=>v==='reference'?'原唱基準（保留八度）':'最近半音');
@@ -48,10 +50,49 @@ export function settingDifferences(a,b,{includeBacking=true}={}){
   }
   return rows;
 }
+function kWeightCoeffs(sr){
+  const stage=(type,f0,Q,gainDb=0)=>{
+    const w0=2*Math.PI*f0/sr,cw=Math.cos(w0),sw=Math.sin(w0),alpha=sw/(2*Q),A=10**(gainDb/40);
+    if(type==='highpass'){const b0=(1+cw)/2,b1=-(1+cw),a0=1+alpha;return {b0:b0/a0,b1:b1/a0,b2:b0/a0,a1:(-2*cw)/a0,a2:(1-alpha)/a0};}
+    const sqA=Math.sqrt(A),alS=(sw/2)*Math.sqrt((A+1/A)*(1/.7071-1)+2),s2=2*sqA*alS;
+    const b0=A*((A+1)+(A-1)*cw+s2),b1=-2*A*((A-1)+(A+1)*cw),b2=A*((A+1)+(A-1)*cw-s2);
+    const a0=(A+1)-(A-1)*cw+s2,a1=2*((A-1)-(A+1)*cw),a2=(A+1)-(A-1)*cw-s2;
+    return {b0:b0/a0,b1:b1/a0,b2:b2/a0,a1:a1/a0,a2:a2/a0};
+  };
+  return [stage('highshelf',Math.min(1682,sr*.42),.7071,4),stage('highpass',Math.min(60,sr*.25),.5)];
+}
+// ITU-R BS.1770 K-weighted gated loudness so A/B comparisons match human ear loudness even after EQ/de-harshing.
 export function comparisonLevels(buffers,matched=true){
-  const rms=buffers.map(b=>{let sum=0;for(let c=0;c<b.numberOfChannels;c++)for(const x of b.getChannelData(c))sum+=x*x;return Math.sqrt(sum/(b.length*b.numberOfChannels));});
-  const audible=rms.filter(x=>x>1e-6),target=audible.length?Math.min(...audible):0;
-  return rms.map(x=>matched&&x>1e-6&&target?Math.min(1,target/x):1);
+  if(!matched)return buffers.map(()=>1);
+  const loudness=buffers.map(b=>{
+    const sr=b.sampleRate||48000,win=Math.max(1,Math.round(sr*.1)),nCh=b.numberOfChannels,len=b.length;
+    if(!len)return 0;
+    const [shelf,rlb]=kWeightCoeffs(sr),blocks=Math.ceil(len/win),blockPow=new Float64Array(blocks);
+    for(let c=0;c<nCh;c++){
+      const data=b.getChannelData(c);
+      let s1=0,s2=0,r1=0,r2=0;
+      for(let i=0;i<len;i++){
+        const x=data[i],y=shelf.b0*x+s1;
+        s1=shelf.b1*x-shelf.a1*y+s2;s2=shelf.b2*x-shelf.a2*y;
+        const z=rlb.b0*y+r1;
+        r1=rlb.b1*y-rlb.a1*z+r2;r2=rlb.b2*y-rlb.a2*z;
+        blockPow[Math.floor(i/win)]+=z*z/nCh;
+      }
+    }
+    let absSum=0,absCnt=0,allSum=0;
+    for(let bi=0;bi<blocks;bi++){
+      const count=Math.min(win,len-bi*win),meanPow=blockPow[bi]/count;
+      blockPow[bi]=meanPow;allSum+=meanPow;
+      if(meanPow>1e-6){absSum+=meanPow;absCnt++;}
+    }
+    if(!absCnt)return Math.sqrt(allSum/blocks);
+    const relThresh=(absSum/absCnt)*.1;
+    let relSum=0,relCnt=0;
+    for(let bi=0;bi<blocks;bi++)if(blockPow[bi]>=relThresh){relSum+=blockPow[bi];relCnt++;}
+    return Math.sqrt(relCnt?relSum/relCnt:absSum/absCnt);
+  });
+  const audible=loudness.filter(x=>x>1e-6),target=audible.length?Math.min(...audible):0;
+  return loudness.map(x=>x>1e-6&&target?Math.min(1,target/x):1);
 }
 export function createRecordingAudition({read,defaults,apply,render,run,beforePlay,onEditor=()=>{},getPosition=()=>0}){
   let row=null,slots={},defaultSlots={},cache={},editor='b',busy=false,active=null,timer=null,generation=0,loading=null,url=null;
@@ -82,7 +123,7 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
     for(const name of ['a','b']){const button=$(name+'-play');button.setAttribute('aria-pressed',String(active===name));button.textContent=loading===name?`準備 ${name.toUpperCase()}…`:active===name?`● 正在聽 ${name.toUpperCase()}`:`▶ 試聽 ${name.toUpperCase()}`;}
     $('stop').disabled=!active&&!busy;$('mode').disabled=busy||!enabled||row?.mode==='voice';
   }
-  function describe(name){const s=slots[name];$(name+'-info').textContent=s?`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 清亮 ${s.effects.clarity??0}% · 暖厚 ${s.effects.warmth??0}% · 絲滑 ${s.effects.deharsh??0}% · 貼耳 ${s.effects.punch??0}% · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}% · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`:'尚未記住設定';}
+  function describe(name){const s=slots[name];if(!s){$(name+'-info').textContent='尚未記住設定';return;}const rCount=Object.values(s.effects.rescue??{}).filter(Boolean).length;$(name+'-info').textContent=`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 清亮 ${s.effects.clarity??0}% · 暖厚 ${s.effects.warmth??0}% · 絲滑 ${s.effects.deharsh??0}% · 貼耳 ${s.effects.punch??0}% · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}%${rCount?` · 補救 ${rCount} 項`:''} · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`;}
   function reset(value,{preserve=false}={}){
     // A remix retains the same raw source and timeline: keep the editing session.
     const continuing=preserve&&value?.parentId===row?.id&&slots.a&&slots.b;
@@ -116,8 +157,10 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
   function play(name){return run(async selected=>{
     if(!slots[name])throw Error('請先記住這組設定。');
     selectTab(name);
-    const interval=range(),token=generation;
-    if(!cache[name]){say(`正在準備 ${name.toUpperCase()} 片段…`);loading=name;controls();try{const audio=await render(selected,slots[name],interval,$('mode').value==='voice');if(token!==generation)return;cache[name]=audio;}finally{loading=null;controls();}}
+    const interval=range(),token=generation,solo=$('mode').value==='voice';
+    if(!cache[name]){say(`正在準備 ${name.toUpperCase()} 片段…`);loading=name;controls();try{const audio=await render(selected,slots[name],interval,solo);if(token!==generation)return;cache[name]=audio;}finally{loading=null;controls();}}
+    const other=name==='a'?'b':'a';
+    if($('match').checked&&slots[other]&&!cache[other]){say(`正在準備 ${other.toUpperCase()} 以對齊 A／B 音量…`);loading=other;controls();try{const audio=await render(selected,slots[other],interval,solo);if(token!==generation)return;cache[other]=audio;}finally{loading=null;controls();}}
     beforePlay();
     if(token!==generation)return;
     const offset=active?player.currentTime:0;
@@ -138,7 +181,12 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
   $('stop').addEventListener('click',()=>{stop();say('比較已停止，A／B 設定仍保留。');});
   $('reset').addEventListener('click',restoreEditor);
   for(const id of ['start','end','mode'])$(id).addEventListener('change',invalidate);
-  $('match').addEventListener('change',()=>{if(active){loadAudio(active,player.currentTime);void player.play().catch(error=>{if(error.name!=='AbortError'){stop();say(error.message);}});}});
+  $('match').addEventListener('change',()=>{
+    if(!active)return;
+    const other=active==='a'?'b':'a';
+    if($('match').checked&&slots[other]&&!cache[other]){void play(active);return;}
+    loadAudio(active,player.currentTime);void player.play().catch(error=>{if(error.name!=='AbortError'){stop();say(error.message);}});
+  });
   // Delegation includes added/removed regions and preset/reset buttons. Reading drafts
   // here must not invalidate a playing buffer or overwrite the other group's settings.
   for(const event of ['input','change','click'])document.getElementById('post-ab-editor').addEventListener(event,refreshDifferences);

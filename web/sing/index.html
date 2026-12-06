@@ -360,6 +360,19 @@
       <select id="post-master-preset" aria-describedby="post-master-status"><option value="">— 選擇精修範本（立即套用一整組參數，可再微調） —</option></select>
       <p id="post-master-status" class="help" role="status">一鍵套用「低切＋精準去噪／齒音＋壓縮＋空氣感＋250 Hz 潔淨殘響＋伴奏讓位＋響度標準化」，馬上聽出落差。</p>
     </div>
+    <details id="post-rescue-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>🩺 常見瑕疵自動補救（打勾自動偵測）</strong><span id="post-rescue-summary">已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消噴麥）</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
+      <fieldset id="post-rescue-fields" disabled><legend>只對偵測到的瑕疵段落動態出手，平常唱得好的句子幾乎不動</legend>
+        <p class="help">可與上方任一「✨ 一鍵錄音室精修」疊加打勾；只處理乾淨原始歌聲，不影響伴奏與和音。</p>
+        <div class="post-rescue-grid">
+          <label class="check-option"><input id="post-rescue-harsh" type="checkbox"><span><strong>高音刺耳緊繃自動消刺</strong><small>自動偵測 1.0–2.1 kHz 擠喉緊扁與 2.2–5.2 kHz 尖銳共振並動態柔化，搭瞬間微退柔和空間（保留 8 kHz+ 空氣感），主歌不變悶。</small></span></label>
+          <label class="check-option"><input id="post-rescue-peaks" type="checkbox"><span><strong>高音爆大聲自動壓穩</strong><small>僅壓低明顯超過全曲平均音量（+4 dB 以上）的突發高音破衝，保留主歌自然大小聲動態。</small></span></label>
+          <label class="check-option"><input id="post-rescue-weak" type="checkbox"><span><strong>小聲句尾／氣虛自動補亮</strong><small>偵測有音高卻明顯偏弱（−5 dB 以下）的氣弱句或尾音自動平滑提補（最多 +5.5 dB），安靜休止不拉底噪。</small></span></label>
+          <label class="check-option"><input id="post-rescue-mud" type="checkbox"><span><strong>鼻音／胸悶混濁自動消悶</strong><small>僅在 200–520 Hz 鼻音悶濁能量明顯過重時動態削減，平常不抽薄聲音厚度。</small></span></label>
+          <label class="check-option"><input id="post-rescue-plosives" type="checkbox"><span><strong>低頻噴麥／噗噗聲自動消除</strong><small>偵測 135 Hz 以下突發氣流低頻轟響瞬間濾除，保留正常歌聲與低音。</small></span></label>
+        </div>
+        <button id="post-rescue-reset" type="button" class="secondary">全部取消勾選</button>
+      </fieldset>
+    </details>
     <details id="post-effects-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>人聲進階後製</strong><span>低切 · 清理／音準 · 空氣感 · 加厚 · 讓位 · EQ · 壓縮 · 殘響</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
       <fieldset id="post-effects-fields" disabled><legend>只處理歌唱者（伴奏讓位僅柔順避開人聲）</legend>
         <p class="help">A／B 後製起始設定皆為原音、殘響 0%、回聲 0%；另存過的成品沿用保存的設定。殘響／回聲接在音量平衡之後，句尾不會忽大忽小；片段試聽只渲染選取區間。</p>
