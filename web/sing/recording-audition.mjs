@@ -15,6 +15,10 @@ export function settingDifferences(a,b,{includeBacking=true}={}){
   add('人聲情緒',recordingEmotionLabel(a),recordingEmotionLabel(b));
   const x=a.effects??{},y=b.effects??{};
   add('低切濾波 (HPF)',x.hpfHz??0,y.hpfHz??0,v=>v?`${v} Hz`:'關閉');
+  add('清亮通透／消悶激勵',x.clarity??0,y.clarity??0,unit('%'));
+  add('真空管磁厚／去刺耳',x.warmth??0,y.warmth??0,unit('%'));
+  add('絲滑去刺耳／高音柔順',x.deharsh??0,y.deharsh??0,unit('%'));
+  add('平行壓縮／微立體貼耳',x.punch??0,y.punch??0,unit('%'));
   add('空氣感／光澤',x.air??0,y.air??0,unit('%'));
   add('雙軌立體加厚',x.doubler??0,y.doubler??0,unit('%'));
   add('伴奏人聲讓位',x.ducking??0,y.ducking??0,unit('%'));
@@ -78,7 +82,7 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
     for(const name of ['a','b']){const button=$(name+'-play');button.setAttribute('aria-pressed',String(active===name));button.textContent=loading===name?`準備 ${name.toUpperCase()}…`:active===name?`● 正在聽 ${name.toUpperCase()}`:`▶ 試聽 ${name.toUpperCase()}`;}
     $('stop').disabled=!active&&!busy;$('mode').disabled=busy||!enabled||row?.mode==='voice';
   }
-  function describe(name){const s=slots[name];$(name+'-info').textContent=s?`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}% · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`:'尚未記住設定';}
+  function describe(name){const s=slots[name];$(name+'-info').textContent=s?`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 清亮 ${s.effects.clarity??0}% · 暖厚 ${s.effects.warmth??0}% · 絲滑 ${s.effects.deharsh??0}% · 貼耳 ${s.effects.punch??0}% · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}% · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`:'尚未記住設定';}
   function reset(value,{preserve=false}={}){
     // A remix retains the same raw source and timeline: keep the editing session.
     const continuing=preserve&&value?.parentId===row?.id&&slots.a&&slots.b;

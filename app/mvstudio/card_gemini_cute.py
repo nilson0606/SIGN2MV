@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image
 
 from . import card_gemini as G
+from . import card_gemini_worlds as PW
 
 W, H = G.W, G.H
 
@@ -255,9 +256,9 @@ def _draw_storybook_cottage(c: G.Canvas, cx: float, base_y: float, s: float, pal
     c.rect(cx - 18 * s, base_y - 36 * s, cx + 18 * s, base_y, fill=G.rgba(pal["cocoa"], 210), r=12 * s)
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
-    h_seed = G.make_seed("cute", spec, seed, info["n"])
+    h_seed = G.make_seed("cute", spec, seed, info["n"] + int(look or 0) * 13)
     r = random.Random(h_seed)
     hue_deg, sat_mul = G.world_hue(world, h_seed)
     base_pal = CUTE_PAL.get(info["light"], CUTE_PAL["day"])
@@ -267,25 +268,29 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     orb_r = 148.0 if info["frame"] == "moon" else 84.0
     base = G.gradient_sky(pal["sky0"], pal["sky1"], pal["sky2"], orb_xy=orb_xy, orb_r=orb_r, glow_col=pal["glow"], glow_strength=0.30)
 
-    family, sub = G.classify_scene(info, h_seed)
+    family, sub = G.classify_scene(info, h_seed, look=look)
+    v = G.cycle_variant("cute", spec, seed, info["n"], look, 3)
     sc = G.Canvas(h_seed ^ 0x11)
     edge = G.rgba(pal["cocoa"], 165)
     lm_x = 430.0 if orb_xy[0] > 960 else 1490.0
+    show_ext_sky = (family != "indoor") and not (family == "world" and sub in PW.ENCLOSED_WORLDS)
 
-    if info["light"] in ("night", "dusk") and family != "indoor":
+    if info["light"] in ("night", "dusk") and show_ext_sky and family != "world":
         for _ in range(55):
             sc.glow_dot(r.uniform(40, W - 40), r.uniform(30, 480), r.uniform(2.5, 5.5), pal["glow"], 215)
-    if info["weather"] != "rain" and family != "indoor":
+    if info["weather"] != "rain" and show_ext_sky and family != "world":
         sc.ell(orb_xy[0], orb_xy[1], orb_r, orb_r, fill=G.rgba(pal["glow"], 242))
     ccol = (255, 252, 248, 220) if info["light"] != "night" else (164, 174, 214, 140)
-    if family != "indoor":
+    if show_ext_sky:
         for _ in range(5):
             _draw_marshmallow_cloud(sc, r.uniform(160, W - 160), r.uniform(110, 380), r.uniform(0.85, 1.45), ccol)
 
     ground = 910.0
     water_y: Optional[int] = None
 
-    if family == "indoor":
+    if family == "world":
+        ground, water_y = PW.draw_world_pillow(sc, "cute", sub, info, pal, orb_xy, orb_r, v)
+    elif family == "indoor":
         wall = G.lerp_rgb(pal["sky2"], (255, 244, 228), 0.55)
         if info["frame"] != "window":
             sc.rect(0, 0, 320, H, fill=G.rgba(wall, 248)); sc.rect(1600, 0, W, H, fill=G.rgba(wall, 248))
@@ -327,17 +332,30 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
             G.draw_parts_landmark(sc, info["landmark"], lm_x, 790, 0.90,
                                   {"M": pal["cocoa"], "W": (255, 248, 236), "R": pal["accent"]}, pal["glow"], outline_col=G.rgba(pal["cocoa"], 145))
     elif family == "mountain":
-        # Pastel rainbow over marshmallow cloudsea hills + hot-air balloon
-        for k, col in enumerate(((252, 174, 184), (252, 218, 152), (176, 226, 184), (166, 214, 246))):
-            sc.arc(960, 820, 760 - k * 24, 520 - k * 20, 195, 345, G.rgba(col, 145), 14.0)
-        sc.ell(480, 920, 720, 310, fill=G.rgba(pal["hill0"], 248)); sc.ell(1480, 940, 760, 340, fill=G.rgba(pal["hill0"], 248))
-        sc.ell(960, 1100, 1260, 330, fill=G.rgba(pal["hill2"], 255))
-        G.draw_parts_landmark(sc, info["landmark"] or "hotair", lm_x, 770, 0.90,
-                              {"M": pal["cocoa"], "W": (255, 248, 236), "R": pal["accent"]}, pal["glow"], outline_col=G.rgba(pal["cocoa"], 150))
+        if sub == "aurora":
+            sc.line([(float(x), 240 + math.sin(x / 230.0) * 52.0) for x in range(0, W + 1, 120)], G.rgba(pal["glow"], 145), 24.0)
+        elif sub == "desert":
+            sc.ell(480, 920, 720, 310, fill=G.rgba(G.lerp_rgb(pal["glow"], pal["accent"], 0.25), 248))
+            sc.ell(1480, 940, 760, 340, fill=G.rgba(pal["accent"], 220))
+            sc.ell(960, 1100, 1260, 330, fill=G.rgba(pal["hill2"], 255))
+        else:
+            # Pastel rainbow over marshmallow cloudsea hills + hot-air balloon
+            for k, col in enumerate(((252, 174, 184), (252, 218, 152), (176, 226, 184), (166, 214, 246))):
+                sc.arc(960, 820, 760 - k * 24, 520 - k * 20, 195, 345, G.rgba(col, 145), 14.0)
+            sc.ell(480, 920, 720, 310, fill=G.rgba(pal["hill0"], 248)); sc.ell(1480, 940, 760, 340, fill=G.rgba(pal["hill0"], 248))
+            sc.ell(960, 1100, 1260, 330, fill=G.rgba(pal["hill2"], 255))
+            G.draw_parts_landmark(sc, info["landmark"] or "hotair", lm_x, 770, 0.90,
+                                  {"M": pal["cocoa"], "W": (255, 248, 236), "R": pal["accent"]}, pal["glow"], outline_col=G.rgba(pal["cocoa"], 150))
     else:
-        # Blooming pastel meadow + cottage + round trees + wildflowers
+        # Blooming pastel meadow / lavender / bamboo / cottage + wildflowers
         sc.ell(480, 920, 720, 310, fill=G.rgba(pal["hill0"], 248)); sc.ell(1480, 940, 760, 340, fill=G.rgba(pal["hill0"], 248))
         sc.ell(960, 1020, 1120, 330, fill=G.rgba(pal["hill1"], 252))
+        if sub == "lavender":
+            for k in range(-4, 5):
+                sc.line([(960 + k * 65, 765), (960 + k * 215, H)], (180, 142, 238, 175), 14.0)
+        elif sub == "bamboo":
+            for bx in (155, 235, 1685, 1765):
+                sc.line([(bx, 860), (bx + r.uniform(-16, 16), 95)], G.rgba(pal["hill2"], 220), 14.0)
         if info["landmark"] and info["landmark"] != "none":
             G.draw_parts_landmark(sc, info["landmark"], lm_x, 770, 0.95,
                                   {"M": pal["cocoa"], "W": (255, 248, 236), "R": pal["accent"], "G": pal["hill1"]},

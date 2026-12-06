@@ -625,7 +625,7 @@ def draw(name: str, look: int = 0, tone: str = "fresh", seed: int = 0, world: ob
         if not valid_card(name):
             raise KeyError(name)
         from . import card_gemini
-        return _tone(card_gemini.draw(name, world, int(seed or 0), variant=GEMINI_ALL_STYLES[style]), tone)  # type: ignore[arg-type]
+        return _tone(card_gemini.draw(name, world, int(seed or 0), variant=GEMINI_ALL_STYLES[style], look=int(look or 0)), tone)  # type: ignore[arg-type]
     if cardworld.parse(name):
         return _tone(cardworld.draw(name, world, int(seed or 0)), tone)   # type: ignore[arg-type]
     if name not in SCENES:

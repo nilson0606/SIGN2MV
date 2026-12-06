@@ -44,6 +44,25 @@ WATER_PLACES = {
     "coast", "river", "harbor", "island", "boardwalk", "reeds", "waterfall", "pond",
 }
 INDOOR_PLACES = {"classroom", "room", "cafe", "library", "train"}
+NEW_WORLDS: Tuple[str, ...] = (
+    "amusement",
+    "observatory",
+    "lighthouse_cliff",
+    "shrine_torii",
+    "conservatory",
+    "sakura_crossing",
+    "concert_stage",
+    "aquarium",
+    "hotair_sky",
+    "alley_shops",
+    "windmill_valley",
+    "cathedral_hall",
+    "camp_bonfire",
+    "metro_platform",
+    "autumn_gorge",
+    "rooftop_skyline",
+)
+WATER_NEW_WORLDS = frozenset({"lighthouse_cliff", "aquarium", "autumn_gorge", "rooftop_skyline"})
 _EXTRA_RE = re.compile(r"^(-|[a-z]+)\.([1-5])\.([moafegcp])$")
 
 _LEGACY_MAP: Dict[str, Tuple[str, str, str, str, str, str]] = {
@@ -164,6 +183,13 @@ def make_seed(tag: str, spec: str, seed: int, n_var: int) -> int:
     return (zlib.crc32(f"gemini3:{tag}:{spec}".encode("utf-8")) + int(seed or 0) * 37 + n_var * 97) & 0xFFFFFFFF
 
 
+def cycle_variant(tag: str, spec: str, seed: int, n_var: int, look: int = 0, choices: int = 3) -> int:
+    """Deterministic base variant per card that rotates through all choices cleanly on re-roll (`look`)."""
+    n_c = max(1, int(choices))
+    base = random.Random(make_seed(tag, spec, seed, n_var)).randrange(n_c)
+    return (base + int(look or 0)) % n_c
+
+
 def song_cast_seed(world: Optional[Dict[str, Any]], seed: int) -> int:
     """Stable song-level seed for character identity (gender, hair, outfit) so the same protagonist stays
     visually consistent across all lines and emotions within one song."""
@@ -203,53 +229,147 @@ def resolve_cast_roles(subject: str, frame: str, who: str, seed: int) -> List[st
     return ["girl" if seed % 2 == 0 else "boy"]
 
 
-def classify_scene(info: Dict[str, Any], seed: int) -> Tuple[str, str]:
-    """Classify any cardworld place/terrain/weather into a rich (scene_family, sub_theme) pair so
-    every Gemini engine renders genuinely distinct worlds instead of repeating one background."""
+_LANDMARK_WORLD: Dict[str, Tuple[str, str]] = {
+    "ferris": ("world", "amusement"), "carousel": ("world", "amusement"), "rollercoaster": ("world", "amusement"),
+    "observatory": ("world", "observatory"), "telescope": ("world", "observatory"),
+    "lighthouse": ("world", "lighthouse_cliff"),
+    "torii": ("world", "shrine_torii"), "temple": ("world", "shrine_torii"), "pagoda": ("world", "shrine_torii"), "greatwall": ("world", "shrine_torii"),
+    "gazebo": ("world", "conservatory"), "cherry": ("world", "conservatory"), "wishtree": ("world", "conservatory"), "moongate": ("world", "conservatory"), "weddingarch": ("world", "conservatory"),
+    "trainpass": ("world", "sakura_crossing"),
+    "piano": ("world", "concert_stage"), "fountain": ("world", "concert_stage"), "statue": ("world", "concert_stage"), "heartsign": ("world", "concert_stage"),
+    "bigship": ("world", "aquarium"), "fishingboat": ("world", "aquarium"), "rowboat": ("world", "aquarium"),
+    "hotair": ("world", "hotair_sky"), "skylanterns": ("world", "hotair_sky"), "cablecar": ("world", "hotair_sky"),
+    "bookshop": ("world", "alley_shops"), "teahouse": ("world", "alley_shops"), "bakery": ("world", "alley_shops"),
+    "windmill": ("world", "windmill_valley"), "windturbine": ("world", "windmill_valley"), "waterwheel": ("world", "windmill_valley"),
+    "chapel": ("world", "cathedral_hall"), "castle": ("world", "cathedral_hall"), "palace": ("world", "cathedral_hall"), "museum": ("world", "cathedral_hall"), "clocktower": ("world", "cathedral_hall"),
+    "treehouse": ("world", "camp_bonfire"), "hotspring": ("world", "camp_bonfire"), "porchswing": ("world", "camp_bonfire"), "watchtower": ("world", "camp_bonfire"),
+    "maple": ("world", "autumn_gorge"), "archbridge": ("world", "autumn_gorge"), "farbridge": ("world", "autumn_gorge"),
+    "eiffel": ("world", "rooftop_skyline"),
+}
+
+_SCENE_POOLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "indoor": (
+        ("indoor", "room"), ("world", "conservatory"), ("world", "cathedral_hall"),
+        ("world", "aquarium"), ("world", "concert_stage"), ("indoor", "library"),
+        ("indoor", "cafe"), ("indoor", "train"), ("indoor", "classroom"),
+    ),
+    "water": (
+        ("world", "lighthouse_cliff"), ("world", "aquarium"), ("world", "autumn_gorge"),
+        ("world", "rooftop_skyline"), ("water", "boardwalk"), ("water", "bridge"),
+        ("water", "waterfall"), ("water", "river"), ("water", "coast"),
+    ),
+    "urban": (
+        ("world", "alley_shops"), ("world", "metro_platform"), ("world", "concert_stage"),
+        ("world", "amusement"), ("world", "rooftop_skyline"), ("world", "sakura_crossing"),
+        ("world", "cathedral_hall"), ("urban", "lantern_street"), ("urban", "plaza"),
+        ("urban", "highway"), ("urban", "station"), ("urban", "rooftop"),
+    ),
+    "mountain": (
+        ("world", "observatory"), ("world", "hotair_sky"), ("world", "shrine_torii"),
+        ("world", "camp_bonfire"), ("world", "windmill_valley"), ("world", "autumn_gorge"),
+        ("mountain", "aurora"), ("mountain", "desert"), ("mountain", "canyon"),
+        ("mountain", "terraces"), ("mountain", "cloudsea"),
+    ),
+    "garden": (
+        ("world", "windmill_valley"), ("world", "conservatory"), ("world", "camp_bonfire"),
+        ("world", "sakura_crossing"), ("world", "hotair_sky"), ("world", "observatory"),
+        ("world", "autumn_gorge"), ("world", "shrine_torii"), ("garden", "blossom"),
+        ("garden", "lavender"), ("garden", "bamboo"), ("garden", "autumn"), ("garden", "meadow"),
+    ),
+    "snow": (
+        ("snow", "town"), ("snow", "wild"), ("world", "observatory"),
+        ("world", "shrine_torii"), ("world", "cathedral_hall"), ("world", "camp_bonfire"),
+        ("world", "lighthouse_cliff"),
+    ),
+}
+
+
+def classify_scene(info: Dict[str, Any], seed: int, look: int = 0) -> Tuple[str, str]:
+    """Classify any cardworld place/terrain/weather into 36+ distinct worlds while distributing repeated
+    slots and broad terrains across all classic & new full-canvas scenes within every MV."""
     base = str(info.get("base") or "").lower()
     terrain = str(info.get("terrain") or "").lower()
+    landmark = str(info.get("landmark") or "").lower()
+    view = str(info.get("view") or "").lower()
     weather = str(info.get("weather") or "").lower()
     frame = str(info.get("frame") or "").lower()
+    n_val = int(info.get("n") or 0)
+    look_i = int(look or 0)
     keys = {base, terrain}
 
-    if base in INDOOR_PLACES:
-        sub = "cafe" if base in ("cafe", "library", "classroom") else ("train" if base == "train" else "room")
-        return "indoor", sub
-    if weather == "snow" or (keys & {"snow", "snowtown", "glacier", "ice", "winter"}):
-        return "snow", "town" if (keys & {"snowtown", "town", "oldtown", "street", "rooftops"}) else "wild"
-    if frame == "mirror" or (keys & WATER_PLACES):
-        if keys & {"bridge", "canal", "harbor", "pier", "boardwalk", "dock"}:
+    # Scene-only hash (excludes face/who/count so facial-emotion variations preserve the same background)
+    sc_key = f"{info.get('place','')}|{info.get('light','')}|{weather}|{frame}|{info.get('pos','')}|{n_val}|{int(seed)}"
+    sc_hash = zlib.crc32(sc_key.encode("utf-8"))
+
+    # Priority 1: signature landmark maps cleanly to its full architectural world on first pass
+    if landmark in _LANDMARK_WORLD and look_i == 0 and n_val == 0 and not view:
+        return _LANDMARK_WORLD[landmark]
+
+    # Priority 2: explicit specific places/terrains preserve their iconic scene on look == 0 & n == 0
+    if look_i == 0 and n_val == 0 and not view:
+        if base in ("cafe", "library", "classroom", "train"):
+            return "indoor", base
+        if base == "busstop":
+            return "world", "metro_platform"
+        if base in ("fair",):
+            return "world", "amusement"
+        if base in ("alley", "oldtown"):
+            return "world", "alley_shops"
+        if keys & {"rooftop", "rooftops"}:
+            return "world", "rooftop_skyline"
+        if keys & {"snowtown"}:
+            return "snow", "town"
+        if keys & {"waterfall"}:
+            return "water", "waterfall"
+        if keys & {"bridge", "canal"}:
             return "water", "bridge"
-        if keys & {"pond", "lake", "river", "waterfall"}:
-            return "water", "lotus"
-        return "water", "coast"
-    if keys & {"rooftop", "rooftops", "street", "alley", "station", "busstop", "school", "market",
-               "fair", "stairs", "skyline", "town", "oldtown", "plaza", "tracks", "highway", "city", "downtown"}:
-        if keys & {"rooftop", "rooftops", "skyline"}:
-            return "urban", "rooftop"
-        if keys & {"station", "tracks", "busstop", "highway"}:
+        if keys & {"boardwalk"}:
+            return "water", "boardwalk"
+        if keys & {"station"}:
             return "urban", "station"
-        if keys & {"market", "fair", "alley", "oldtown", "town"}:
+        if keys & {"highway"}:
+            return "urban", "highway"
+        if keys & {"plaza"}:
+            return "urban", "plaza"
+        if keys & {"market"}:
             return "urban", "lantern_street"
-        return "urban", "street"
-    if keys & {"cloudsea", "mountain", "mountains", "cliff", "canyon", "valley", "ridge", "volcano",
-               "aurora", "terraces", "desert", "dune", "dunes", "hill", "hills"}:
-        if keys & {"waterfall", "cliff", "canyon"}:
-            return "mountain", "waterfall"
-        if keys & {"aurora", "desert", "dune", "dunes"}:
+        if keys & {"aurora"}:
             return "mountain", "aurora"
-        return "mountain", "cloudsea"
-    if keys & {"bamboo", "forest", "woods", "orchard", "flowers", "flowerfield", "park", "garden",
-               "lavender", "meadow", "grass", "field", "savanna", "sakura", "cherry", "maple", "autumn", "wheat"}:
+        if keys & {"dunes", "desert"}:
+            return "mountain", "desert"
+        if keys & {"canyon"}:
+            return "mountain", "canyon"
+        if keys & {"terraces"}:
+            return "mountain", "terraces"
+        if keys & {"lavender"}:
+            return "garden", "lavender"
         if keys & {"bamboo"}:
             return "garden", "bamboo"
-        if keys & {"orchard", "flowers", "flowerfield", "sakura", "cherry", "lavender"}:
-            return "garden", "blossom"
-        if keys & {"maple", "autumn", "forest", "woods"}:
-            return "garden", "autumn"
-        return "garden", "courtyard"
-    fallback = (("mountain", "cloudsea"), ("garden", "courtyard"), ("water", "lotus"), ("urban", "lantern_street"))
-    return fallback[abs(seed) % len(fallback)]
+
+    # Priority 3: domain-aware expansion across classic + 16 new full-screen worlds
+    if base in INDOOR_PLACES:
+        pool = _SCENE_POOLS["indoor"]
+    elif weather == "snow" or (keys & {"snow", "snowtown", "glacier", "ice", "winter"}):
+        pool = _SCENE_POOLS["snow"]
+    elif frame == "mirror" or (keys & WATER_PLACES):
+        pool = _SCENE_POOLS["water"]
+    elif keys & {"rooftop", "rooftops", "street", "alley", "station", "busstop", "school", "market",
+                 "fair", "stairs", "skyline", "town", "oldtown", "plaza", "tracks", "highway", "road", "city", "downtown"}:
+        pool = _SCENE_POOLS["urban"]
+    elif keys & {"cloudsea", "mountain", "mountains", "peaks", "cliff", "canyon", "valley", "ridge", "volcano",
+                 "aurora", "terraces", "desert", "dune", "dunes", "hill", "hills"}:
+        pool = _SCENE_POOLS["mountain"]
+    elif keys & {"bamboo", "forest", "woods", "orchard", "flowers", "flowerfield", "park", "garden",
+                 "lavender", "meadow", "grass", "field", "savanna", "sakura", "cherry", "maple", "autumn", "wheat"}:
+        pool = _SCENE_POOLS["garden"]
+    else:
+        pool = (
+            _SCENE_POOLS["mountain"][:4]
+            + _SCENE_POOLS["garden"][:4]
+            + _SCENE_POOLS["water"][:4]
+            + _SCENE_POOLS["urban"][:4]
+        )
+    return pool[(sc_hash + look_i * 5) % len(pool)]
 
 
 def resolve_pose(subject: str, frame: str, weather: str) -> str:
@@ -1146,21 +1266,22 @@ def finish_card(img: Image.Image, ground_col: Tuple[int, int, int], seed: int,
 # ---------------------------------------------------------------------------
 # Router
 # ---------------------------------------------------------------------------
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, variant: str = "modern") -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, variant: str = "modern",
+         look: int = 0) -> Image.Image:
     v = VARIANT_ALIASES.get(variant, variant)
     if v in ("svg_modern", "svg_ancient", "svg_cute", "svg_scifi"):
         from . import card_gemini_svg
-        return card_gemini_svg.draw(spec, world, seed, variant=v)
+        return card_gemini_svg.draw(spec, world, seed, variant=v, look=look)
     if v not in VARIANTS:
         raise KeyError(variant)
     if v == "modern":
         from . import card_gemini_modern
-        return card_gemini_modern.draw(spec, world, seed)
+        return card_gemini_modern.draw(spec, world, seed, look=look)
     if v == "ancient":
         from . import card_gemini_ancient
-        return card_gemini_ancient.draw(spec, world, seed)
+        return card_gemini_ancient.draw(spec, world, seed, look=look)
     if v == "cute":
         from . import card_gemini_cute
-        return card_gemini_cute.draw(spec, world, seed)
+        return card_gemini_cute.draw(spec, world, seed, look=look)
     from . import card_gemini_scifi
-    return card_gemini_scifi.draw(spec, world, seed)
+    return card_gemini_scifi.draw(spec, world, seed, look=look)

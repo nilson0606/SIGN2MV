@@ -14,6 +14,7 @@ from PIL import Image
 
 from . import card_gemini as G
 from . import card_gemini_svg as S
+from . import card_gemini_svg_worlds as SW
 
 W, H = S.W, S.H
 
@@ -81,6 +82,18 @@ def _draw_weeping_willow(doc: S.SVGDoc) -> None:
     doc.add('</g>')
 
 
+def _draw_ancient_pavilion(doc: S.SVGDoc, cx: float, base_y: float, sc: float, near: Tuple[int, int, int], acc: Tuple[int, int, int], glow: Tuple[int, int, int]) -> None:
+    doc.add(f'<g transform="translate({cx:.1f},{base_y:.1f}) scale({sc:.2f})">')
+    doc.add(f'<rect x="-78" y="-12" width="156" height="18" rx="3" fill="{S.hx(near)}"/>')
+    for px in (-54, -18, 18, 54):
+        doc.add(f'<rect x="{px - 4}" y="-96" width="8" height="86" fill="{S.hx(acc)}"/>')
+    doc.add(f'<path d="M-98,-92 Q-48,-102 0,-138 Q48,-102 98,-92 Q54,-82 0,-84 Q-54,-82 -98,-92 Z" fill="{S.hx(near)}"/>')
+    doc.add(f'<path d="M-66,-126 Q-30,-134 0,-166 Q30,-134 66,-126 Z" fill="{S.hx(near)}"/>')
+    doc.glow(0, -68, 38, glow, 0.72)
+    doc.add(f'<circle cx="0" cy="-68" r="8" fill="#ffe18c"/>')
+    doc.add('</g>')
+
+
 def _draw_ancient_scene(
     doc: S.SVGDoc,
     family: str,
@@ -89,6 +102,7 @@ def _draw_ancient_scene(
     frame: str,
     pal: Dict[str, Any],
     r: random.Random,
+    v: int = 0,
 ) -> Tuple[float, Optional[Tuple[float, float]], float]:
     ground = 852.0
     far, mid, near, acc, glow, water = pal["far"], pal["mid"], pal["near"], pal["acc"], pal["glow"], pal["water"]
@@ -102,7 +116,7 @@ def _draw_ancient_scene(
         doc.glow(960, 425, 440, glow, 0.90)
         doc.add('<circle cx="960" cy="425" r="240" fill="#fff8e4" opacity="0.94"/>')
     elif light in ("dusk", "night", "dawn", "sunset", "golden"):
-        ox, oy = 1435.0, 250.0
+        ox, oy = (1435.0 if v != 1 else 485.0), 250.0 + (v - 1) * 18
         orb_xy = (ox, oy)
         orb_r = 58.0
         doc.glow(ox, oy, 280, glow, 0.85, core=(255, 252, 240))
@@ -110,24 +124,64 @@ def _draw_ancient_scene(
 
     # Soft cloud wisps
     doc.add('<g opacity="0.40" filter="url(#b_md)">')
-    doc.add('<path d="M400,248 C510,222 650,226 770,246 C845,258 935,238 1025,254 C945,274 815,280 700,272 C585,284 465,270 400,248 Z" fill="#e5d9d2"/>')
-    doc.add('<path d="M1135,318 C1245,294 1410,298 1565,316 C1645,324 1715,310 1775,324 C1685,340 1530,344 1380,334 C1260,340 1185,333 1135,318 Z" fill="#efe3da"/>')
+    doc.add(f'<path d="M{380 + v * 65},248 C510,222 650,226 770,246 C845,258 935,238 1025,254 C945,274 815,280 700,272 C585,284 465,270 {380 + v * 65},248 Z" fill="#e5d9d2"/>')
+    doc.add(f'<path d="M{1125 - v * 45},318 C1245,294 1410,298 1565,316 C1645,324 1715,310 1775,324 C1685,340 1530,344 1380,334 C1260,340 1185,333 {1125 - v * 45},318 Z" fill="#efe3da"/>')
     doc.add('</g>')
 
     if family == "indoor":
         wall = S.mix(mid, pal["ivory"], 0.28)
         doc.add(f'<rect width="{W}" height="{H}" fill="{S.hx(wall)}"/>')
-        doc.add(f'<circle cx="960" cy="410" r="310" fill="{doc.lin_grad([(o, c, 1.0) for o, c in pal["sky"]])}" stroke="{S.hx(near)}" stroke-width="14"/>')
-        doc.add(f'<path d="M650,410 H1270 M960,100 V720" stroke="{S.hx(near)}" stroke-width="6" opacity="0.72"/>')
+        sky_g = doc.lin_grad([(o, c, 1.0) for o, c in pal["sky"]])
+        if sub == "library":
+            doc.add(f'<circle cx="960" cy="405" r="265" fill="{sky_g}" stroke="{S.hx(near)}" stroke-width="14"/>')
+            doc.add(f'<path d="M695,405 H1225 M960,140 V670" stroke="{S.hx(near)}" stroke-width="5" opacity="0.72"/>')
+            for bx0 in (110, 1450):
+                doc.add(f'<rect x="{bx0}" y="120" width="360" height="680" rx="8" fill="{S.hx(S.mix(near, acc, 0.16))}" stroke="{S.hx(near)}" stroke-width="6"/>')
+                for sy in range(240, 740, 125):
+                    doc.add(f'<line x1="{bx0 + 16}" y1="{sy}" x2="{bx0 + 344}" y2="{sy}" stroke="{S.hx(acc)}" stroke-width="4"/>')
+                    for kx in range(bx0 + 36, bx0 + 320, 48):
+                        doc.add(f'<rect x="{kx}" y="{sy - 44}" width="32" height="36" rx="4" fill="{S.hx(pal["jade"])}" opacity="0.82"/>')
+        elif sub == "train":
+            # Painted riverboat cabin (畫舫船艙) overlooking water lantern glow
+            doc.add(f'<rect x="200" y="135" width="1520" height="545" rx="22" fill="{sky_g}" stroke="{S.hx(near)}" stroke-width="14"/>')
+            doc.add(f'<path d="M210,165 Q480,310 210,480 M1710,165 Q1440,310 1710,480" fill="{S.hx(acc)}" opacity="0.72"/>')
+            doc.add(f'<rect x="200" y="545" width="1520" height="135" fill="{S.hx(water)}" opacity="0.88"/>')
+        elif sub == "cafe":
+            # Open silk-draped waterside tea pavilion (臨水茶軒)
+            doc.add(f'<rect x="180" y="90" width="1560" height="690" fill="{sky_g}"/>')
+            for px in (240, 620, 1300, 1680):
+                doc.add(f'<rect x="{px - 10}" y="80" width="20" height="740" fill="{S.hx(acc)}"/>')
+            doc.add(f'<line x1="160" y1="680" x2="1760" y2="680" stroke="{S.hx(near)}" stroke-width="8"/>')
+        elif v == 1:
+            # Asymmetric left moon window + hanging landscape scroll right
+            doc.add(f'<circle cx="670" cy="405" r="285" fill="{sky_g}" stroke="{S.hx(near)}" stroke-width="14"/>')
+            doc.add(f'<path d="M385,405 H955 M670,120 V690" stroke="{S.hx(near)}" stroke-width="6" opacity="0.72"/>')
+            doc.add(f'<rect x="1290" y="190" width="240" height="440" fill="{S.hx(pal["ivory"])}" stroke="{S.hx(near)}" stroke-width="6"/>')
+            doc.add(f'<path d="M1410,235 Q1445,350 1390,565" fill="none" stroke="{S.hx(near)}" stroke-width="4" opacity="0.7"/>')
+        elif v == 2:
+            # Twin octagonal Xuan-chuang (花窗) flanking painted screen
+            for cx0 in (480, 1440):
+                doc.add(f'<polygon points="{cx0-180},260 {cx0-85},150 {cx0+85},150 {cx0+180},260 {cx0+180},520 {cx0+85},630 {cx0-85},630 {cx0-180},520" fill="{sky_g}" stroke="{S.hx(near)}" stroke-width="12"/>')
+                doc.add(f'<path d="M{cx0-180},390 H{cx0+180} M{cx0},150 V630" stroke="{S.hx(near)}" stroke-width="5" opacity="0.7"/>')
+            doc.add(f'<rect x="760" y="180" width="400" height="520" rx="12" fill="{S.hx(pal["ivory"])}" stroke="{S.hx(acc)}" stroke-width="8" opacity="0.88"/>')
+        else:
+            doc.add(f'<circle cx="960" cy="410" r="310" fill="{sky_g}" stroke="{S.hx(near)}" stroke-width="14"/>')
+            doc.add(f'<path d="M650,410 H1270 M960,100 V720" stroke="{S.hx(near)}" stroke-width="6" opacity="0.72"/>')
+        doc.glow(380, 265, 85, glow, 0.72)
+        doc.add(f'<line x1="380" y1="0" x2="380" y2="235" stroke="{S.hx(near)}" stroke-width="3.5"/>')
+        doc.add(f'<ellipse cx="380" cy="260" rx="20" ry="26" fill="{S.hx(acc)}" stroke="{S.hx(near)}" stroke-width="2"/>')
         doc.add(f'<rect x="0" y="{ground - 25:.1f}" width="{W}" height="{H - ground + 25:.1f}" fill="{S.hx(near)}"/>')
         return ground, orb_xy, orb_r
 
-    # Ink-wash layered karst mountains with misty bottom fade
+    # Ink-wash layered karst mountains (flipped dynamically for variety)
     far_g = doc.lin_grad([(0.0, far, 0.90), (0.72, S.mix(far, glow, 0.25), 0.52), (1.0, (205, 202, 198), 0.04)])
     mid_g = doc.lin_grad([(0.0, mid, 0.96), (0.78, S.mix(mid, far, 0.4), 0.72), (1.0, (168, 182, 188), 0.14)])
+    flip_tf = f' transform="translate({W},0) scale(-1,1)"' if (v % 2 == 1) else ''
+    doc.add(f'<g{flip_tf}>')
     doc.add(f'<path d="M-20,680 C160,540 270,395 385,385 C480,378 545,465 655,442 C785,418 890,515 1020,540 C1180,570 1320,370 1475,375 C1610,380 1730,520 1950,488 L1950,740 L-20,740 Z" fill="{far_g}"/>')
     doc.add('<ellipse cx="960" cy="600" rx="1150" ry="70" fill="#d8d6d4" opacity="0.28" filter="url(#b_lg)"/>')
     doc.add(f'<path d="M-20,730 C130,620 245,512 355,522 C460,532 550,618 695,622 C840,626 1020,568 1190,592 C1370,616 1540,508 1715,492 C1820,482 1880,528 1950,552 L1950,760 L-20,760 Z" fill="{mid_g}"/>')
+    doc.add('</g>')
 
     if family == "water":
         w_g = doc.lin_grad([(0.0, S.mix(water, glow, 0.18), 1.0), (0.5, water, 1.0), (1.0, near, 1.0)])
@@ -139,47 +193,129 @@ def _draw_ancient_scene(
                 rw = 34 + (i % 3) * 24 + i * 7
                 doc.add(f'<ellipse cx="{orb_xy[0]:.1f}" cy="{ry}" rx="{rw}" ry="4.5" fill="{S.hx(glow)}" opacity="{0.65 - i*0.045:.2f}"/>')
             doc.add('</g>')
-        # Graceful arched stone bridge left-midground
-        bx0, bx1 = 175.0, 735.0
-        bxm = (bx0 + bx1) * 0.5
-        doc.add(f'<path d="M{bx0},776 Q{bxm},648 {bx1},776 L{bx1 - 45},776 Q{bxm},698 {bx0 + 45},776 Z" fill="#c2bcb6"/>')
-        doc.add(f'<path d="M{bx0 + 42},776 Q{bxm},696 {bx1 - 42},776 Q{bxm},712 {bx0 + 52},776 Z" fill="#2c3648" opacity="0.86"/>')
-        doc.add(f'<path d="M{bx0 + 6},754 Q{bxm},626 {bx1 - 6},754" fill="none" stroke="#b9b2ac" stroke-width="5"/>')
-        for k in range(9):
-            t = k / 8.0
-            px_b = bx0 + 22 + (bx1 - bx0 - 44) * t
-            py_top = (1 - t) ** 2 * 754 + 2 * (1 - t) * t * 626 + t ** 2 * 754
-            py_bot = (1 - t) ** 2 * 774 + 2 * (1 - t) * t * 648 + t ** 2 * 774
-            doc.add(f'<line x1="{px_b:.1f}" y1="{py_top - 4:.1f}" x2="{px_b:.1f}" y2="{py_bot:.1f}" stroke="#8d8a90" stroke-width="4.2"/>')
-            doc.add(f'<circle cx="{px_b:.1f}" cy="{py_top - 6:.1f}" r="4.2" fill="#dcd6cf"/>')
-        # Warm glowing bridge lantern + sampan boat
-        lx, ly = 640, 684
-        doc.add(f'<path d="M{lx},{ly + 55} L{lx},{ly - 24} Q{lx},{ly - 38} {lx + 18},{ly - 38}" fill="none" stroke="#2c2930" stroke-width="4.2"/>')
-        doc.glow(lx + 18, ly - 14, 115, glow, 0.8)
-        doc.add(f'<rect x="{lx + 9}" y="{ly - 26}" width="18" height="24" rx="5" fill="#ffcf6e" stroke="#69341d" stroke-width="1.8"/>')
-        # Sampan on river right
+        if sub == "waterfall":
+            wf_g = doc.lin_grad([(0.0, (245, 248, 252), 0.88), (1.0, glow, 0.35)])
+            wfx = 440 if (orb_xy and orb_xy[0] > 960) else 1380
+            doc.add(f'<rect x="{wfx}" y="475" width="115" height="245" rx="18" fill="{wf_g}"/>')
+            doc.add(f'<ellipse cx="{wfx + 58}" cy="705" rx="170" ry="26" fill="#fffaf4" opacity="0.45" filter="url(#b_sm)"/>')
+        elif sub == "coast":
+            # Cliff pavilion & Chinese junk sail silhouettes on misty sea
+            px = 290.0 if (orb_xy and orb_xy[0] > 960) else 1630.0
+            _draw_ancient_pavilion(doc, px, 640, 1.05, near, acc, glow)
+            for sx in (680, 1340):
+                doc.add(f'<path d="M{sx - 45},712 L{sx + 48},712 L{sx + 32},726 L{sx - 30},726 Z" fill="{S.hx(near)}"/>')
+                doc.add(f'<path d="M{sx - 8},710 L{sx - 8},620 L{sx + 34},648 L{sx + 28},708 Z" fill="{S.hx(mid)}"/>')
+        elif sub == "river":
+            # Waterside pavilion + drifting lotus leaves & river lanterns
+            px = 275.0 if (orb_xy and orb_xy[0] > 960) else 1645.0
+            _draw_ancient_pavilion(doc, px, 706, 1.15, near, acc, glow)
+            for lx, ly in ((520, 775), (625, 800), (1320, 782), (1440, 805)):
+                doc.add(f'<ellipse cx="{lx}" cy="{ly}" rx="38" ry="11" fill="{S.hx(pal["jade"])}" opacity="0.88"/>')
+                doc.add(f'<circle cx="{lx + 12}" cy="{ly - 6}" r="7" fill="#f5a2ad"/>')
+        else:
+            # "bridge" or boardwalk: stone arch bridge + bridge lantern + sampan
+            bx0, bx1 = 175.0, 735.0
+            bxm = (bx0 + bx1) * 0.5
+            doc.add(f'<path d="M{bx0},776 Q{bxm},648 {bx1},776 L{bx1 - 45},776 Q{bxm},698 {bx0 + 45},776 Z" fill="#c2bcb6"/>')
+            doc.add(f'<path d="M{bx0 + 42},776 Q{bxm},696 {bx1 - 42},776 Q{bxm},712 {bx0 + 52},776 Z" fill="#2c3648" opacity="0.86"/>')
+            doc.add(f'<path d="M{bx0 + 6},754 Q{bxm},626 {bx1 - 6},754" fill="none" stroke="#b9b2ac" stroke-width="5"/>')
+            for k in range(9):
+                t = k / 8.0
+                px_b = bx0 + 22 + (bx1 - bx0 - 44) * t
+                py_top = (1 - t) ** 2 * 754 + 2 * (1 - t) * t * 626 + t ** 2 * 754
+                py_bot = (1 - t) ** 2 * 774 + 2 * (1 - t) * t * 648 + t ** 2 * 774
+                doc.add(f'<line x1="{px_b:.1f}" y1="{py_top - 4:.1f}" x2="{px_b:.1f}" y2="{py_bot:.1f}" stroke="#8d8a90" stroke-width="4.2"/>')
+                doc.add(f'<circle cx="{px_b:.1f}" cy="{py_top - 6:.1f}" r="4.2" fill="#dcd6cf"/>')
+            lx, ly = 640, 684
+            doc.add(f'<path d="M{lx},{ly + 55} L{lx},{ly - 24} Q{lx},{ly - 38} {lx + 18},{ly - 38}" fill="none" stroke="#2c2930" stroke-width="4.2"/>')
+            doc.glow(lx + 18, ly - 14, 115, glow, 0.8)
+            doc.add(f'<rect x="{lx + 9}" y="{ly - 26}" width="18" height="24" rx="5" fill="#ffcf6e" stroke="#69341d" stroke-width="1.8"/>')
+        # Sampan on river + floating lotus lanterns
         sx, sy = 1485, 784
         doc.add(f'<path d="M{sx - 105},{sy - 4} C{sx - 60},{sy + 18} {sx + 75},{sy + 18} {sx + 125},{sy - 10} L{sx + 95},{sy + 2} L{sx - 82},{sy + 2} Z" fill="#1b2432"/>')
         doc.add(f'<path d="M{sx - 32},{sy} C{sx - 28},{sy - 34} {sx + 34},{sy - 34} {sx + 38},{sy} Z" fill="#2c384a"/>')
         doc.glow(sx - 88, sy - 14, 52, glow, 0.8)
         doc.add(f'<circle cx="{sx - 88}" cy="{sy - 14}" r="4.5" fill="#ffe290"/>')
-        # Floating lotus lanterns
         for fx, fy in ((680, 816), (1245, 812), (1665, 825)):
             doc.glow(fx, fy - 6, 62, glow, 0.65)
             doc.add(f'<path d="M{fx - 12},{fy} Q{fx - 6},{fy - 11} {fx},{fy - 1} Q{fx + 6},{fy - 11} {fx + 12},{fy} Z" fill="#f7969e"/>')
             doc.add(f'<circle cx="{fx}" cy="{fy - 5}" r="4" fill="#fff0b8"/>')
+    elif family == "urban":
+        if sub == "lantern_street":
+            # Jiangnan horse-head walls (馬頭牆) & hanging red palace lanterns
+            wall_w = S.hx(S.mix(pal["ivory"], mid, 0.14))
+            for bx, bw, bh in ((40, 195, 225), (225, 220, 285), (435, 175, 195), (1290, 185, 240), (1465, 235, 290), (1690, 200, 215)):
+                ty = 860 - bh
+                doc.add(f'<rect x="{bx}" y="{ty}" width="{bw}" height="{bh}" fill="{wall_w}" stroke="{S.hx(mid)}" stroke-width="2.5"/>')
+                doc.add(f'<polygon points="{bx - 14},{ty + 4} {bx + bw * 0.5},{ty - 42} {bx + bw + 14},{ty + 4}" fill="{S.hx(near)}"/>')
+                doc.glow(bx + bw * 0.5, ty + 78, 42, glow, 0.55)
+                doc.add(f'<rect x="{bx + bw * 0.34}" y="{ty + 54}" width="{bw * 0.32}" height="48" rx="4" fill="{S.hx(glow)}" opacity="0.88"/>')
+            for lx in (350, 620, 1300, 1570):
+                ly = 215 + abs(lx - 960) * 0.08
+                doc.add(f'<line x1="{lx}" y1="120" x2="{lx}" y2="{ly}" stroke="{S.hx(near)}" stroke-width="2.5"/>')
+                doc.glow(lx, ly + 22, 54, acc, 0.78)
+                doc.add(f'<ellipse cx="{lx}" cy="{ly + 22}" rx="17" ry="22" fill="{S.hx(acc)}" stroke="{S.hx(near)}" stroke-width="2"/>')
+        else:
+            # Grand Pavilion / Ten-mile ancient road post pavilion
+            _draw_ancient_pavilion(doc, 360 if (orb_xy and orb_xy[0] > 960) else 1560, 825, 1.38, near, acc, glow)
+            doc.add(f'<path d="M-20,760 Q480,715 960,745 Q1440,775 1940,730 L1940,{H} L-20,{H} Z" fill="{S.hx(mid)}" opacity="0.82"/>')
+    elif family == "mountain":
+        if sub == "desert":
+            doc.add(f'<path d="M-20,860 Q420,565 920,665 T1940,585 L1940,860 Z" fill="{S.hx(S.mix(far, glow, 0.25))}"/>')
+            doc.add(f'<path d="M-20,875 Q600,665 1180,725 T1940,670 L1940,880 Z" fill="{S.hx(mid)}"/>')
+            # Lone frontier beacon tower (大漠烽火台)
+            doc.add(f'<polygon points="335,705 352,585 418,585 435,705" fill="{S.hx(near)}"/>')
+        elif sub == "aurora":
+            doc.add(f'<path d="M-20,255 C340,145 720,305 1120,185 C1440,95 1720,235 1960,155 L1960,265 C1680,335 1380,210 1080,295 C720,390 320,250 -20,340 Z" fill="{S.hx(pal["jade"])}" opacity="0.34" filter="url(#b_md)"/>')
+            _draw_ancient_pavilion(doc, 355 if (orb_xy and orb_xy[0] > 960) else 1565, 650, 0.95, near, acc, glow)
+        elif sub == "terraces":
+            for ty, amp in ((645, 22), (700, 28), (755, 32)):
+                doc.add(f'<path d="M-20,{ty + 14} Q480,{ty - amp} 960,{ty} Q1440,{ty + amp} 1940,{ty - 12} L1940,870 L-20,870 Z" fill="{S.hx(S.mix(mid, glow, 0.18))}" stroke="{S.hx(near)}" stroke-width="2" opacity="0.86"/>')
+        else:
+            # Pine cliff ridge & cranes
+            doc.add(f'<line x1="1580" y1="845" x2="1440" y2="545" stroke="{S.hx(near)}" stroke-width="11"/>')
+            for dx, dy, rx in ((-65, -15, 74), (25, -42, 84), (88, -10, 64)):
+                doc.add(f'<ellipse cx="{1440 + dx}" cy="{545 + dy}" rx="{rx}" ry="24" fill="{S.hx(mid)}"/>')
+            _draw_ancient_pavilion(doc, 330, 675, 0.96, near, acc, glow)
     elif family == "garden" and sub == "bamboo":
-        for bx in (150, 235, 310, 1620, 1710, 1790):
-            doc.add(f'<line x1="{bx}" y1="0" x2="{bx + r.uniform(-24, 24):.1f}" y2="{ground + 20:.1f}" stroke="{S.hx(mid)}" stroke-width="{r.uniform(10, 16):.1f}" opacity="0.82"/>')
+        for bx in (135, 215, 295, 1615, 1705, 1795):
+            lean = r.uniform(-24, 24)
+            doc.add(f'<line x1="{bx}" y1="0" x2="{bx + lean:.1f}" y2="{ground + 20:.1f}" stroke="{S.hx(mid)}" stroke-width="{r.uniform(10, 16):.1f}" opacity="0.82"/>')
+    elif family == "garden" and sub == "blossom":
+        for side in (-1, 1):
+            x0 = 0.0 if side < 0 else float(W)
+            dx = 1.0 if side < 0 else -1.0
+            doc.add(f'<path d="M{x0},260 Q{x0 + dx * 220},205 {x0 + dx * 430},245" fill="none" stroke="{S.hx(near)}" stroke-width="11"/>')
+            for px, py in ((x0 + dx * 180, 200), (x0 + dx * 310, 220), (x0 + dx * 410, 242)):
+                for _ in range(5):
+                    doc.add(f'<ellipse cx="{px + r.uniform(-45, 45):.1f}" cy="{py + r.uniform(-32, 32):.1f}" rx="{r.uniform(11, 18):.1f}" ry="{r.uniform(10, 16):.1f}" fill="#f7a8be" opacity="0.88"/>')
+    elif family == "garden" and sub == "autumn":
+        for tx, col in ((220, acc), (400, glow), (1520, glow), (1700, acc)):
+            doc.add(f'<line x1="{tx}" y1="855" x2="{tx}" y2="480" stroke="{S.hx(near)}" stroke-width="11"/>')
+            for dx, dy, rad in ((0, 0, 90), (-58, 28, 65), (60, 24, 68)):
+                doc.add(f'<ellipse cx="{tx + dx}" cy="{480 + dy}" rx="{rad}" ry="{rad * 0.72:.1f}" fill="{S.hx(col)}" opacity="0.86"/>')
+    elif family == "garden":
+        # Suzhou white courtyard Moon Gate wall (園林月洞門)
+        gx = 420 if (orb_xy and orb_xy[0] > 960) else 1500
+        doc.add(f'<rect x="{gx - 205}" y="565" width="410" height="290" fill="{S.hx(pal["ivory"])}" stroke="{S.hx(mid)}" stroke-width="3" opacity="0.92"/>')
+        doc.add(f'<polygon points="{gx - 225},565 {gx + 225},565 {gx + 205},538 {gx - 205},538" fill="{S.hx(near)}"/>')
+        doc.add(f'<circle cx="{gx}" cy="710" r="108" fill="{S.hx(S.mix(far, pal["ivory"], 0.35))}" stroke="{S.hx(near)}" stroke-width="5"/>')
     elif family == "snow":
-        doc.add(f'<rect x="0" y="720" width="{W}" height="360" fill="#dbe3ec" opacity="0.82"/>')
+        if sub == "town":
+            # Crimson palace walls draped in white snow (雪落紅牆)
+            doc.add(f'<rect x="0" y="610" width="560" height="260" fill="{S.hx(acc)}" opacity="0.88"/>')
+            doc.add(f'<rect x="1360" y="595" width="560" height="275" fill="{S.hx(acc)}" opacity="0.88"/>')
+            doc.add('<rect x="-15" y="582" width="590" height="28" rx="10" fill="#f7f9ff" opacity="0.94"/>')
+            doc.add('<rect x="1345" y="568" width="590" height="28" rx="10" fill="#f7f9ff" opacity="0.94"/>')
+        else:
+            doc.add(f'<rect x="0" y="720" width="{W}" height="360" fill="#dbe3ec" opacity="0.82"/>')
     else:
         doc.add(f'<path d="M-20,760 Q480,715 960,745 Q1440,775 1940,730 L1940,{H} L-20,{H} Z" fill="{S.hx(mid)}" opacity="0.85"/>')
 
     # Foreground dark stone terrace
     bank_g = doc.lin_grad([(0.0, near, 1.0), (1.0, S.mix(near, (8, 10, 16), 0.55), 1.0)])
     doc.add(f'<path d="M-10,875 Q480,842 960,848 Q1440,854 1930,878 L1930,{H + 10} L-10,{H + 10} Z" fill="{bank_g}"/>')
-    if family in ("water", "garden"):
+    if family in ("water", "garden") and sub != "bamboo":
         _draw_weeping_willow(doc)
     return ground, orb_xy, orb_r
 
@@ -272,11 +408,12 @@ def _draw_ancient_person(
     doc.add("</g>")
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
+    h_seed = G.make_seed("svg_anc", spec, seed, info["n"] + int(look or 0) * 13)
     light = info["light"] if info["light"] in ANC_PAL else "dusk"
     bp = ANC_PAL[light]
-    hue_deg, sat_mul = G.world_hue(world, seed)
+    hue_deg, sat_mul = G.world_hue(world, h_seed)
 
     def t(c: Tuple[int, int, int]) -> Tuple[int, int, int]:
         return S.shift(c, hue_deg * 0.7, sat_mul)
@@ -288,11 +425,11 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
         "jade": t(bp["jade"]), "ivory": bp["ivory"],
     }
 
-    r_sc = random.Random(G.make_seed("svg_anc", spec, seed, info["n"]))
-    doc = S.SVGDoc(seed)
+    r_sc = random.Random(h_seed)
+    doc = S.SVGDoc(h_seed)
     doc.sky_rect(pal["sky"], 0.0, 0.0, 0.18, 1.0)
 
-    family, sub = G.classify_scene(info, seed)
+    family, sub = G.classify_scene(info, h_seed, look=look)
     frame = str(info["frame"] or "mid").lower()
     if frame == "window" and family == "indoor":
         frame = "mid"
@@ -302,13 +439,17 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     if frame == "hands":
         doc.add(f'<rect width="{W}" height="{H}" fill="{S.hx(pal["near"])}" opacity="0.58"/>')
         S.draw_vector_hands_closeup(doc, "ancient", pal["jade"], pal["ivory"], pal["acc"], pal["glow"], (255, 230, 214), (240, 200, 176), info["prop"])
-        return S.finish_svg_card(doc, info, "ancient", pal["near"], (223, 216, 206), pal["mid"], pal["glow"], pal["acc"], ref_x, 852.0, None, 0.0, seed, has_seal=True)
+        return S.finish_svg_card(doc, info, "ancient", pal["near"], (223, 216, 206), pal["mid"], pal["glow"], pal["acc"], ref_x, 852.0, None, 0.0, h_seed, has_seal=True)
 
-    ground, orb_xy, orb_r = _draw_ancient_scene(doc, family, sub, light, frame, pal, r_sc)
-    lm = info["landmark"]
-    if not (family == "water" and lm == "bridge"):
-        S.draw_vector_landmark(doc, lm, pos, info["view"], 680.0 if family == "water" else ground - 190.0,
-                               pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "ancient")
+    v = G.cycle_variant("svg_anc", spec, seed, info["n"], look, 3)
+    if family == "world":
+        ground, orb_xy, orb_r = SW.draw_world_svg(doc, "ancient", sub, light, frame, pal, r_sc, v)
+    else:
+        ground, orb_xy, orb_r = _draw_ancient_scene(doc, family, sub, light, frame, pal, r_sc, v)
+        lm = info["landmark"]
+        if not (family == "water" and lm == "bridge"):
+            S.draw_vector_landmark(doc, lm, pos, info["view"], 680.0 if family == "water" else ground - 190.0,
+                                   pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "ancient")
     S.draw_vector_foreground(doc, info["front"], ground, pal["near"], pal["acc"], pal["glow"], "ancient", r_sc)
 
     roles = G.resolve_cast_roles(info["subject"], frame, info["who"], seed)
@@ -331,4 +472,4 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     S.draw_vector_weather(doc, info["weather"], family, pal["glow"], pal["sky"][0][1], r_sc)
     S.draw_vector_props(doc, info["prop"], info, ground, ref_x, orb_xy, orb_r, pal["acc"], pal["glow"], pal["near"], "ancient", r_sc, has_people=bool(roles and frame != "still"))
 
-    return S.finish_svg_card(doc, info, "ancient", pal["near"], (223, 216, 206), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, seed, has_seal=True)
+    return S.finish_svg_card(doc, info, "ancient", pal["near"], (223, 216, 206), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed, has_seal=True)

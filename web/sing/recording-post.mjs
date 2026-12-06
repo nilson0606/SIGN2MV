@@ -75,7 +75,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   }
   function effectLabels(){
     emotionLabels();
-    for(const id of ['noise','deess','breath','pitch-correction','air','doubler','ducking']){const value=$('post-'+id).value;$('post-'+id+'-value').textContent=value==='0'?'0%（關閉）':value+'%';}
+    for(const id of ['noise','deess','breath','pitch-correction','clarity','warmth','deharsh','punch','air','doubler','ducking']){const value=$('post-'+id).value;$('post-'+id+'-value').textContent=value==='0'?'0%（關閉）':value+'%';}
     const hpf=Number($('post-hpf').value);
     $('post-hpf-value').textContent=hpf?hpf+' Hz':'0 Hz（關閉）';
     const activeRepair=[['noise','降噪'],['deess','齒音'],['breath','呼吸'],['pitch-correction','音準']].filter(([id])=>Number($('post-'+id).value)>0).map(([id,label])=>`${label} ${$('post-'+id).value}%`);
@@ -153,6 +153,10 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     for(const [id,key] of [['noise','noise'],['deess','deess'],['deess-hz','deessHz'],['breath','breath']])$('post-'+id).value=c[key];
     $('post-pitch-correction').value=p.amount;$('post-pitch-target').value=p.target;$('post-pitch-speed').value=p.speedMs;$('post-pitch-vibrato').value=p.preserveVibrato?'on':'off';
     $('post-hpf').value=recipe.hpfHz??0;
+    $('post-clarity').value=recipe.clarity??0;
+    $('post-warmth').value=recipe.warmth??0;
+    $('post-deharsh').value=recipe.deharsh??0;
+    $('post-punch').value=recipe.punch??0;
     $('post-air').value=recipe.air??0;
     $('post-doubler').value=recipe.doubler??0;
     $('post-ducking').value=recipe.ducking??0;
@@ -176,7 +180,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const effectRegions=Array.from($('post-effect-regions').children,row=>Object.fromEntries(Array.from(row.querySelectorAll('input'),input=>[input.dataset.field,input.value===''?NaN:Number(input.value)])));
     const echo={amount:Number($('post-echo-amount').value),timeMs:Number($('post-echo-time').value),repeats:Number($('post-echo-repeats').value),feedback:Number($('post-echo-feedback').value),pingPong:$('post-echo-pingpong').value==='on'};
     const customEcho=echo.amount||echo.timeMs!==300||echo.repeats!==3||echo.feedback!==40||echo.pingPong;
-    return vocalEffects({...repair,hpfHz:Number($('post-hpf').value),air:Number($('post-air').value),doubler:Number($('post-doubler').value),ducking:Number($('post-ducking').value),normalize:$('post-normalize').checked,eq:Object.fromEntries(['low','mid','high'].map(band=>[band,Number($('post-eq-'+band).value)])),compression:$('post-compression').value,reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},...(customEcho?{echo}:{}),effectRegions,regions,fades});
+    return vocalEffects({...repair,hpfHz:Number($('post-hpf').value),clarity:Number($('post-clarity').value),warmth:Number($('post-warmth').value),deharsh:Number($('post-deharsh').value),punch:Number($('post-punch').value),air:Number($('post-air').value),doubler:Number($('post-doubler').value),ducking:Number($('post-ducking').value),normalize:$('post-normalize').checked,eq:Object.fromEntries(['low','mid','high'].map(band=>[band,Number($('post-eq-'+band).value)])),compression:$('post-compression').value,reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},...(customEcho?{echo}:{}),effectRegions,regions,fades});
   }
   function setEdit(value){
     const edit=recordingEdit(value);
@@ -317,7 +321,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   for(const id of ['post-voice-level','post-backing-level'])$(id).addEventListener('input',volumeLabels);
   for(const id of ['noise','deess','deess-hz','breath','pitch-correction','pitch-speed'])$('post-'+id).addEventListener('input',effectLabels);
   for(const id of ['pitch-target','pitch-vibrato'])$('post-'+id).addEventListener('change',effectLabels);
-  for(const id of ['post-hpf','post-air','post-doubler','post-ducking','post-eq-low','post-eq-mid','post-eq-high','post-reverb','post-reverb-decay','post-reverb-predelay','post-reverb-brightness','post-reverb-width','post-echo-amount','post-echo-time','post-echo-repeats','post-echo-feedback'])$(id).addEventListener('input',effectLabels);
+  for(const id of ['post-hpf','post-clarity','post-warmth','post-deharsh','post-punch','post-air','post-doubler','post-ducking','post-eq-low','post-eq-mid','post-eq-high','post-reverb','post-reverb-decay','post-reverb-predelay','post-reverb-brightness','post-reverb-width','post-echo-amount','post-echo-time','post-echo-repeats','post-echo-feedback'])$(id).addEventListener('input',effectLabels);
   $('post-normalize').addEventListener('change',effectLabels);
   $('post-master-preset').addEventListener('change',()=>{
     const preset=studioMasterPresets[$('post-master-preset').value];if(!preset)return;

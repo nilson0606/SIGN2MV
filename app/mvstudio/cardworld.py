@@ -96,8 +96,8 @@ def make_world(seed: int, grade: str = "simple") -> Dict[str, Any]:
     r = random.Random(f"world:{int(seed)}:{grade}" if std else f"world:{int(seed)}")
     indoor = INDOOR + (INDOOR_STD if std else ())
     out_places = [p for p in PLACES + (PLACES_STD if std else ()) if p not in indoor]
-    if std:      # six put-together places, two of the painted ones, two rooms (premium: nine, four and three)
-        n_t, n_c, n_p, n_r = (6, 9, 4, 3) if grade == "premium" else (5, 6, 2, 2)
+    if std:      # six put-together places, two of the painted ones, two rooms (premium: nine terrains & places, four and three)
+        n_t, n_c, n_p, n_r = (9, 9, 4, 3) if grade == "premium" else (6, 6, 2, 2)
         terrains, places = r.sample(TERRAINS, n_t), []
         for i, lm in enumerate(r.sample([x for x in LANDMARKS if x not in card_parts.KEYWORD_ONLY], n_c)):
             t = terrains[i % n_t] if fits(lm, terrains[i % n_t]) else r.choice([x for x in TERRAINS if fits(lm, x)])

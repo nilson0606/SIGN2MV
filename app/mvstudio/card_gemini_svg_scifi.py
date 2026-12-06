@@ -14,6 +14,7 @@ from PIL import Image
 
 from . import card_gemini as G
 from . import card_gemini_svg as S
+from . import card_gemini_svg_worlds as SW
 
 W, H = S.W, S.H
 
@@ -72,6 +73,7 @@ def _draw_scifi_scene(
     frame: str,
     pal: Dict[str, Any],
     r: random.Random,
+    v: int = 0,
 ) -> Tuple[float, Optional[Tuple[float, float]], float]:
     ground = 785.0
     hy = 595.0
@@ -83,8 +85,8 @@ def _draw_scifi_scene(
         sr = r.uniform(0.9, 2.2)
         doc.add(f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="{sr:.1f}" fill="#eaf8ff" opacity="{r.uniform(0.35, 0.9):.2f}"/>')
 
-    aur_g = doc.lin_grad([(0.0, glow, 0.0), (0.5, acc, 0.28), (1.0, glow, 0.0)], 0.0, 0.0, 1.0, 0.3)
-    doc.add(f'<path d="M-40,260 C340,140 680,310 1040,185 C1360,80 1680,225 1960,150 L1960,265 C1660,340 1340,210 1020,295 C660,395 320,245 -40,350 Z" fill="{aur_g}" filter="url(#b_md)"/>')
+    aur_g = doc.lin_grad([(0.0, glow, 0.0), (0.5, acc, 0.30 if sub == "aurora" else 0.26), (1.0, glow, 0.0)], 0.0, 0.0, 1.0, 0.3)
+    doc.add(f'<path d="M-40,{240 + v * 15} C340,140 680,310 1040,185 C1360,80 1680,225 1960,150 L1960,265 C1660,340 1340,210 1020,295 C660,395 320,245 -40,350 Z" fill="{aur_g}" filter="url(#b_md)"/>')
 
     orb_xy: Optional[Tuple[float, float]] = None
     orb_r = 95.0
@@ -94,40 +96,147 @@ def _draw_scifi_scene(
         doc.glow(960, 420, 440, glow, 0.85)
         doc.add(f'<circle cx="960" cy="420" r="240" fill="{S.hx(glow)}" opacity="0.92"/>')
         doc.add(f'<circle cx="960" cy="420" r="275" fill="none" stroke="{S.hx(acc)}" stroke-width="3" stroke-dasharray="18 12" opacity="0.72"/>')
+    elif v == 1 and family not in ("indoor",):
+        # Twin cyber moons!
+        ox, oy = 470.0, 225.0
+        orb_xy = (ox, oy)
+        _draw_ringed_planet(doc, ox, oy, 74.0, pal)
+        doc.glow(1530, 190, 88, acc, 0.55)
+        doc.add(f'<circle cx="1530" cy="190" r="34" fill="{S.hx(acc)}" opacity="0.86"/>')
+    elif v == 2 and family in ("mountain", "water", "urban"):
+        # Giant synthwave sliced laser sun on horizon!
+        ox, oy = 960.0, 465.0
+        orb_xy = (ox, oy)
+        doc.glow(ox, oy, 320, acc, 0.72)
+        sg = doc.lin_grad([(0.0, glow, 0.96), (0.6, acc, 0.92), (1.0, (255, 118, 128), 0.92)])
+        doc.add(f'<circle cx="{ox}" cy="{oy}" r="158" fill="{sg}"/>')
+        for sy in range(470, 620, 22):
+            doc.add(f'<rect x="{ox - 165}" y="{sy}" width="330" height="7" fill="{S.hx(pal["sky"][-1][1])}" opacity="0.82"/>')
     else:
-        ox, oy = 1460.0, 235.0
+        ox, oy = (1460.0 if v != 1 else 460.0), 235.0
         orb_xy = (ox, oy)
         _draw_ringed_planet(doc, ox, oy, 92.0, pal)
 
     if family == "indoor":
         doc.add(f'<rect width="{W}" height="{H}" fill="{S.hx(near)}"/>')
-        doc.add(f'<rect x="210" y="92" width="1500" height="580" rx="28" fill="{doc.lin_grad([(o, c, 1.0) for o, c in pal["sky"]])}" stroke="{S.hx(glow)}" stroke-width="5"/>')
-        if orb_xy:
-            _draw_ringed_planet(doc, 1380.0, 260.0, 78.0, pal)
+        sky_g = doc.lin_grad([(o, c, 1.0) for o, c in pal["sky"]])
+        if sub == "train":
+            # Hyper-maglev cyber train interior with neon warp streaks
+            for wx0 in (160, 720, 1280):
+                doc.add(f'<rect x="{wx0}" y="135" width="460" height="410" rx="26" fill="{sky_g}" stroke="{S.hx(glow)}" stroke-width="5"/>')
+                for sy in (225, 310, 415):
+                    doc.add(f'<line x1="{wx0 + 24}" y1="{sy}" x2="{wx0 + 436}" y2="{sy - 14}" stroke="{S.hx(acc if sy == 310 else glow)}" stroke-width="3" opacity="0.65"/>')
+            doc.add(f'<line x1="80" y1="88" x2="1840" y2="88" stroke="{S.hx(glow)}" stroke-width="5" opacity="0.82"/>')
+        elif sub == "library":
+            # Holographic data monolith columns flanking central dome viewport
+            doc.add(f'<path d="M560,670 L560,260 A400,175 0 0,1 1360,260 L1360,670 Z" fill="{sky_g}" stroke="{S.hx(glow)}" stroke-width="5"/>')
+            for bx0 in (115, 1485):
+                doc.add(f'<rect x="{bx0}" y="110" width="320" height="635" rx="14" fill="{S.hx(mid)}" stroke="{S.hx(acc)}" stroke-width="3.5"/>')
+                for dy in range(180, 700, 62):
+                    doc.add(f'<line x1="{bx0 + 28}" y1="{dy}" x2="{bx0 + 292}" y2="{dy}" stroke="{S.hx(glow)}" stroke-width="4" opacity="0.72"/>')
+        else:
+            if v == 1:
+                # Hexagonal orbital command-deck viewport + left console
+                doc.add(f'<polygon points="620,120 1560,120 1740,380 1560,655 620,655 440,380" fill="{sky_g}" stroke="{S.hx(glow)}" stroke-width="5"/>')
+                _draw_ringed_planet(doc, 1340.0, 290.0, 74.0, pal)
+                doc.add(f'<rect x="95" y="195" width="245" height="440" rx="12" fill="{S.hx(mid)}" stroke="{S.hx(acc)}" stroke-width="3.5"/>')
+                doc.add(f'<circle cx="218" cy="340" r="68" fill="none" stroke="{S.hx(glow)}" stroke-width="4" stroke-dasharray="14 8"/>')
+            elif v == 2:
+                # Twin oval starship observation portholes + central holo-globe
+                for px in (460, 1460):
+                    doc.add(f'<ellipse cx="{px}" cy="380" rx="285" ry="265" fill="{sky_g}" stroke="{S.hx(glow)}" stroke-width="5"/>')
+                    _draw_ringed_planet(doc, float(px + (65 if px < 960 else -65)), 280.0, 56.0, pal)
+                doc.glow(960, 380, 135, acc, 0.58)
+                doc.add(f'<circle cx="960" cy="380" r="95" fill="none" stroke="{S.hx(acc)}" stroke-width="3.5"/>')
+            else:
+                doc.add(f'<rect x="210" y="92" width="1500" height="580" rx="28" fill="{sky_g}" stroke="{S.hx(glow)}" stroke-width="5"/>')
+                if orb_xy:
+                    _draw_ringed_planet(doc, 1380.0, 260.0, 78.0, pal)
+            if sub == "cafe":
+                doc.glow(960, 190, 95, acc, 0.68)
+                doc.add(f'<ellipse cx="960" cy="190" rx="85" ry="18" fill="none" stroke="{S.hx(acc)}" stroke-width="5"/>')
         doc.add(f'<rect x="0" y="{ground - 15:.1f}" width="{W}" height="{H - ground + 15:.1f}" fill="{S.hx(S.mix(near, mid, 0.35))}"/>')
+        doc.add(f'<line x1="0" y1="{ground - 15:.1f}" x2="{W}" y2="{ground - 15:.1f}" stroke="{S.hx(glow)}" stroke-width="3" opacity="0.75"/>')
         return ground, orb_xy, orb_r
 
     if family == "water":
         wg = doc.lin_grad([(0.0, S.mix(water, glow, 0.25), 1.0), (1.0, near, 1.0)])
         doc.add(f'<rect x="0" y="{hy:.1f}" width="{W}" height="{ground - hy + 20:.1f}" fill="{wg}"/>')
-        # Neon water light streaks
         for i in range(14):
             wy = hy + 14 + i * 12
             ww = 80 + (i * 20)
-            doc.add(f'<rect x="{1460 - ww*0.5:.1f}" y="{wy}" width="{ww:.1f}" height="3" rx="1.5" fill="{S.hx(glow)}" opacity="{max(0.15, 0.68 - i*0.035):.2f}"/>')
+            doc.add(f'<rect x="{(orb_xy[0] if orb_xy else 1460) - ww * 0.5:.1f}" y="{wy}" width="{ww:.1f}" height="3" rx="1.5" fill="{S.hx(glow)}" opacity="{max(0.15, 0.68 - i * 0.035):.2f}"/>')
+        if sub == "bridge":
+            doc.add(f'<rect x="0" y="520" width="{W}" height="14" fill="{S.hx(near)}" stroke="{S.hx(glow)}" stroke-width="2"/>')
+            for tx in (430, 1490):
+                doc.add(f'<line x1="{tx}" y1="305" x2="{tx}" y2="{hy}" stroke="{S.hx(glow)}" stroke-width="8"/>')
+                for cx_off in (-260, -130, 130, 260):
+                    doc.add(f'<line x1="{tx}" y1="318" x2="{tx + cx_off}" y2="520" stroke="{S.hx(acc)}" stroke-width="2.2" opacity="0.75"/>')
+        elif sub == "boardwalk":
+            for hx0 in (320, 680, 1240, 1600):
+                doc.add(f'<circle cx="{hx0}" cy="500" r="68" fill="none" stroke="{S.hx(acc if hx0 % 3 == 0 else glow)}" stroke-width="3.5" opacity="0.65"/>')
+        elif sub == "waterfall":
+            wf_g = doc.lin_grad([(0.0, glow, 0.92), (1.0, acc, 0.55)])
+            doc.add(f'<rect x="820" y="340" width="210" height="{hy - 320:.1f}" rx="18" fill="{wf_g}" opacity="0.78"/>')
     elif family == "urban":
-        x = 0
-        while x < W:
-            bw = r.randint(75, 135)
-            bh = r.randint(155, 345)
-            by = ground - bh
-            doc.add(f'<rect x="{x}" y="{by:.1f}" width="{bw}" height="{bh + 15:.1f}" fill="{S.hx(mid)}"/>')
-            doc.add(f'<line x1="{x + bw - 3}" y1="{by:.1f}" x2="{x + bw - 3}" y2="{ground:.1f}" stroke="{S.hx(glow)}" stroke-width="2.5" opacity="0.65"/>')
-            for wy in range(int(by) + 22, int(ground) - 20, 26):
-                if r.random() < 0.55:
-                    doc.add(f'<line x1="{x + 12}" y1="{wy}" x2="{x + bw - 14}" y2="{wy}" stroke="{S.hx(acc if wy % 52 == 0 else glow)}" stroke-width="2.2" opacity="0.72"/>')
-            x += bw + r.randint(12, 34)
+        if sub == "station":
+            doc.add(f'<rect x="0" y="455" width="{W}" height="28" fill="{S.hx(near)}" stroke="{S.hx(glow)}" stroke-width="2.5"/>')
+            for px in (240, 640, 1280, 1680):
+                doc.add(f'<rect x="{px - 10}" y="483" width="20" height="{ground - 483:.1f}" fill="{S.hx(mid)}"/>')
+            doc.add(f'<rect x="520" y="405" width="880" height="52" rx="18" fill="{S.hx(acc)}" opacity="0.88"/>')
+            doc.add(f'<line x1="560" y1="430" x2="1360" y2="430" stroke="#ffffff" stroke-width="5"/>')
+        elif sub == "highway":
+            doc.add(f'<path d="M-20,695 Q660,550 1940,665 L1940,730 L-20,740 Z" fill="{S.hx(mid)}" stroke="{S.hx(glow)}" stroke-width="3"/>')
+            for lx in range(180, W, 320):
+                doc.add(f'<line x1="{lx}" y1="680" x2="{lx}" y2="495" stroke="{S.hx(acc)}" stroke-width="4"/>')
+                doc.glow(lx, 492, 55, glow, 0.72)
+        elif sub in ("rooftop", "plaza", "lantern_street"):
+            x = -10.0
+            for _ in range(18):
+                bw, bh = r.uniform(55, 115), r.uniform(120, 290)
+                doc.add(f'<rect x="{x:.1f}" y="{ground - bh:.1f}" width="{bw:.1f}" height="{bh + 15:.1f}" fill="{S.hx(mid)}" stroke="{S.hx(acc if r.random() < 0.4 else glow)}" stroke-width="1.6"/>')
+                x += bw + r.uniform(12, 34)
+            if sub == "lantern_street":
+                for lx in range(280, 1700, 220):
+                    doc.add(f'<rect x="{lx - 18}" y="290" width="36" height="52" rx="10" fill="{S.hx(acc)}" stroke="{S.hx(glow)}" stroke-width="2.5"/>')
+                    doc.glow(lx, 316, 48, acc, 0.7)
+            else:
+                doc.add(f'<line x1="0" y1="715" x2="{W}" y2="715" stroke="{S.hx(glow)}" stroke-width="3" opacity="0.72"/>')
+        else:
+            x = 0
+            while x < W:
+                bw, bh = r.randint(75, 135), r.randint(155, 345)
+                by = ground - bh
+                doc.add(f'<rect x="{x}" y="{by:.1f}" width="{bw}" height="{bh + 15:.1f}" fill="{S.hx(mid)}"/>')
+                doc.add(f'<line x1="{x + bw - 3}" y1="{by:.1f}" x2="{x + bw - 3}" y2="{ground:.1f}" stroke="{S.hx(glow)}" stroke-width="2.5" opacity="0.65"/>')
+                for wy in range(int(by) + 22, int(ground) - 20, 26):
+                    if r.random() < 0.55:
+                        doc.add(f'<line x1="{x + 12}" y1="{wy}" x2="{x + bw - 14}" y2="{wy}" stroke="{S.hx(acc if wy % 52 == 0 else glow)}" stroke-width="2.2" opacity="0.72"/>')
+                x += bw + r.randint(12, 34)
+    elif family == "snow":
+        # Cryo-crystal peaks & futuristic lunar dome outpost
+        doc.add(f'<path d="M-20,{ground} L320,515 L640,625 L980,475 L1340,605 L1680,485 L1940,625 L1940,{ground} Z" fill="{S.hx(far)}" opacity="0.88"/>')
+        if sub == "town":
+            doc.add(f'<path d="M220,{ground} A165,120 0 0,1 550,{ground} Z" fill="{S.hx(glow)}" opacity="0.22" stroke="{S.hx(glow)}" stroke-width="3"/>')
+            doc.add(f'<path d="M1410,{ground} A135,98 0 0,1 1680,{ground} Z" fill="{S.hx(acc)}" opacity="0.22" stroke="{S.hx(acc)}" stroke-width="3"/>')
+        else:
+            for cx_p in (260, 420, 1520, 1690):
+                doc.add(f'<polygon points="{cx_p - 42},{ground} {cx_p},{ground - 245} {cx_p + 42},{ground}" fill="{S.hx(glow)}" opacity="0.32" stroke="{S.hx(glow)}" stroke-width="2.5"/>')
+    elif family == "garden":
+        # Bio-dome arches & luminous cyber flora
+        for rx in (420, 740, 1180, 1500):
+            doc.add(f'<path d="M{960 - rx * 0.5:.1f},{ground} A{rx * 0.5:.1f},420 0 0,1 {960 + rx * 0.5:.1f},{ground}" fill="none" stroke="{S.hx(glow)}" stroke-width="2.2" opacity="0.32"/>')
+        col_f = (118, 255, 198) if sub == "bamboo" else (acc if sub in ("blossom", "autumn") else glow)
+        for tx in (210, 390, 1530, 1710):
+            doc.add(f'<line x1="{tx}" y1="{ground}" x2="{tx}" y2="{ground - 220}" stroke="{S.hx(col_f)}" stroke-width="6" opacity="0.72"/>')
+            doc.glow(tx, ground - 245, 78, col_f, 0.55)
+            doc.add(f'<circle cx="{tx}" cy="{ground - 245}" r="52" fill="{S.hx(col_f)}" opacity="0.38" stroke="{S.hx(col_f)}" stroke-width="2.5"/>')
+    elif sub == "desert":
+        doc.add(f'<path d="M-20,{ground} Q480,535 980,640 T1940,545 L1940,{ground} Z" fill="{S.hx(far)}" opacity="0.88"/>')
+        doc.add(f'<rect x="315" y="425" width="46" height="260" fill="{S.hx(near)}" stroke="{S.hx(glow)}" stroke-width="2.5"/>')
+        doc.add(f'<rect x="1555" y="465" width="38" height="220" fill="{S.hx(near)}" stroke="{S.hx(acc)}" stroke-width="2.5"/>')
     else:
+        # Mountain cloudsea / canyon crystal peaks
         doc.add(f'<path d="M-20,{ground} L280,520 L560,615 L920,485 L1260,605 L1620,495 L1940,625 L1940,{ground} Z" fill="{S.hx(far)}" opacity="0.88"/>')
         doc.add(f'<path d="M-20,{ground} L280,520 L560,615 L920,485 L1260,605 L1620,495 L1940,625" fill="none" stroke="{S.hx(glow)}" stroke-width="2.2" opacity="0.48"/>')
 
@@ -218,11 +327,12 @@ def _draw_scifi_person(
     doc.add("</g>")
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
+    h_seed = G.make_seed("svg_scifi", spec, seed, info["n"] + int(look or 0) * 13)
     light = info["light"] if info["light"] in SCIFI_PAL else "night"
     bp = SCIFI_PAL[light]
-    hue_deg, sat_mul = G.world_hue(world, seed)
+    hue_deg, sat_mul = G.world_hue(world, h_seed)
 
     def t(c: Tuple[int, int, int]) -> Tuple[int, int, int]:
         return S.shift(c, hue_deg * 0.75, sat_mul)
@@ -233,11 +343,11 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
         "near": t(bp["near"]), "acc": t(bp["acc"]), "water": t(bp["water"]),
     }
 
-    r_sc = random.Random(G.make_seed("svg_scifi", spec, seed, info["n"]))
-    doc = S.SVGDoc(seed)
+    r_sc = random.Random(h_seed)
+    doc = S.SVGDoc(h_seed)
     doc.sky_rect(pal["sky"], 0.0, 0.0, 0.25, 1.0)
 
-    family, sub = G.classify_scene(info, seed)
+    family, sub = G.classify_scene(info, h_seed, look=look)
     frame = str(info["frame"] or "mid").lower()
     if frame == "window" and family == "indoor":
         frame = "mid"
@@ -247,11 +357,15 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     if frame == "hands":
         doc.add(f'<rect width="{W}" height="{H}" fill="{S.hx(pal["near"])}" opacity="0.68"/>')
         S.draw_vector_hands_closeup(doc, "scifi", (48, 62, 108), (74, 52, 114), pal["acc"], pal["glow"], (252, 228, 218), (232, 194, 182), info["prop"])
-        return S.finish_svg_card(doc, info, "scifi", pal["near"], pal["glow"], pal["mid"], pal["glow"], pal["acc"], ref_x, 785.0, None, 0.0, seed)
+        return S.finish_svg_card(doc, info, "scifi", pal["near"], pal["glow"], pal["mid"], pal["glow"], pal["acc"], ref_x, 785.0, None, 0.0, h_seed)
 
-    ground, orb_xy, orb_r = _draw_scifi_scene(doc, family, sub, light, frame, pal, r_sc)
-    S.draw_vector_landmark(doc, info["landmark"], pos, info["view"], 595.0 if family == "water" else ground - 165.0,
-                           pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "scifi")
+    v = G.cycle_variant("svg_scifi", spec, seed, info["n"], look, 3)
+    if family == "world":
+        ground, orb_xy, orb_r = SW.draw_world_svg(doc, "scifi", sub, light, frame, pal, r_sc, v)
+    else:
+        ground, orb_xy, orb_r = _draw_scifi_scene(doc, family, sub, light, frame, pal, r_sc, v)
+        S.draw_vector_landmark(doc, info["landmark"], pos, info["view"], 595.0 if family == "water" else ground - 165.0,
+                               pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "scifi")
     S.draw_vector_foreground(doc, info["front"], ground, pal["near"], pal["acc"], pal["glow"], "scifi", r_sc)
 
     roles = G.resolve_cast_roles(info["subject"], frame, info["who"], seed)
@@ -274,4 +388,4 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     S.draw_vector_weather(doc, info["weather"], family, pal["glow"], pal["sky"][0][1], r_sc)
     S.draw_vector_props(doc, info["prop"], info, ground, ref_x, orb_xy, orb_r, pal["acc"], pal["glow"], pal["near"], "scifi", r_sc, has_people=bool(roles and frame != "still"))
 
-    return S.finish_svg_card(doc, info, "scifi", pal["near"], pal["glow"], pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, seed)
+    return S.finish_svg_card(doc, info, "scifi", pal["near"], pal["glow"], pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed)

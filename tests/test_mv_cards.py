@@ -1270,4 +1270,64 @@ def test_svg_cards_gracefully_disabled_when_resvg_missing(client, root, monkeypa
     assert r_ok.status_code == 200 and r_ok.json()["style"] == "gemini"
 
 
+def test_gemini_expanded_worlds_and_single_mv_diversity():
+    """All 16 brand-new architectural worlds render cleanly across SVG & Pillow engines, a single 40-line
+    MV plans >= 15 distinct visual worlds via classify_scene, and look re-rolls rotate cleanly."""
+    from app.mvstudio import card_gemini as G, cardstory
+
+    reach_specs = [
+        "w2|grass.ferris.none|sunset|clear|duo_back|none|mid|c|0",
+        "w2|peaks.observatory.none|night|clear|solo_back|stars|wide|c|0",
+        "w2|coast.lighthouse.none|dusk|clear|duo_back|none|wide|c|0",
+        "w2|woods.torii.none|dawn|clear|solo_walk|none|mid|c|0",
+        "w2|park.gazebo.none|day|clear|duo_sit|none|mid|c|0",
+        "w2|river.trainpass.none|golden|clear|duo_front|petals|mid|c|0",
+        "w2|plaza.piano.none|night|clear|solo_front|notes|mid|c|0",
+        "w2|coast.bigship.none|day|clear|duo_back|none|wide|c|0",
+        "w2|cloudsea.hotair.none|golden|clear|duo_walk|none|wide|c|0",
+        "w2|town.bookshop.none|dusk|clear|solo_walk|none|mid|c|0",
+        "w2|grass.windmill.none|day|clear|duo_front|none|wide|c|0",
+        "w2|town.chapel.none|golden|clear|duo_hands|none|mid|c|0",
+        "w2|woods.treehouse.none|night|clear|duo_sit|fireflies|mid|c|0",
+        "w2|busstop|night|clear|solo_back|none|mid|c|0",
+        "w2|canyon.maple.none|sunset|clear|duo_walk|leaves|wide|c|0",
+        "w2|rooftop|night|clear|duo_back|none|wide|c|0",
+    ]
+    assert len(reach_specs) == 16
+    mapped = [G.classify_scene(G.parse_spec(sp), 123, look=0) for sp in reach_specs]
+    assert mapped == [("world", w) for w in G.NEW_WORLDS]
+
+    wd = cardworld.make_world(42, "premium")
+    for st in ("gemini_svg_modern", "gemini"):
+        outs = {cards.draw(sp, 0, "fresh", 42, wd, style=st).resize((64, 36)).tobytes() for sp in reach_specs}
+        assert len(outs) == 16, st
+    for st in ("gemini_svg_ancient", "gemini_svg_cute", "gemini_svg_scifi", "gemini_ancient", "gemini_cute", "gemini_scifi"):
+        im = cards.draw(reach_specs[0], 0, "fresh", 42, wd, style=st)
+        assert im.size == (1920, 1080) and im.mode == "RGB", st
+
+    # Single 40-line MV song showcases >= 15 distinct (family, sub) worlds
+    song_lines = (
+        [("intro", "")]
+        + [("lyric", t) for t in (
+            "清晨的光照進窗台", "一個人走在安靜街角", "遠方海岸線的燈塔亮著", "列車穿過櫻花樹旁",
+            "想起你曾經說的話", "站在天台吹著微風", "我們在雨中撐著一把傘", "人群散去後的廣場中央",
+            "繁星點亮整片夜空", "走向山谷另一端",
+        ) * 3]
+        + [("interlude", "")]
+        + [("lyric", t) for t in ("我們在雨中撐著一把傘", "繁星點亮整片夜空", "走向山谷另一端", "最後又回到海邊") * 2]
+        + [("outro", "")]
+    )
+    seed = cards.song_seed("mv_variety_demo")
+    mv_wd = cardworld.choose_world(seed, (), "premium")
+    mv_wd = cardstory.prepare(mv_wd, song_lines, "夜空的約定")
+    specs, _ = cardstory.plan_premium(song_lines, seed, mv_wd, "夜空的約定")
+    worlds_seen = {G.classify_scene(G.parse_spec(sp), seed, look=0) for sp in specs}
+    assert len(worlds_seen) >= 15, f"expected >= 15 distinct worlds in 1 MV, got {len(worlds_seen)}: {worlds_seen}"
+
+    # Re-roll `look=0, 1, 2` gives 3 visually distinct compositions
+    rerolls = {cards.draw("w2|room|sunset|clear|none|none|mid|c|0", k, "fresh", seed, mv_wd, style="gemini_svg_modern").tobytes() for k in range(3)}
+    assert len(rerolls) == 3
+
+
+
 

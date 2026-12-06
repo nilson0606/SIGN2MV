@@ -27,6 +27,10 @@ export function recordingEffectsSuffix(meta) {
   if(Number.isFinite(effects.hpfHz)&&effects.hpfHz>0)parts.push(`低切${effects.hpfHz}Hz`);
   const eq=[['low','低'],['mid','中'],['high','高']].filter(([key])=>changed(effects.eq?.[key])).map(([key,label])=>label+signed(effects.eq[key])).join('');
   if(eq)parts.push('EQ'+eq);
+  if(Number.isFinite(effects.clarity)&&effects.clarity>0)parts.push(`清亮${effects.clarity}%`);
+  if(Number.isFinite(effects.warmth)&&effects.warmth>0)parts.push(`暖厚${effects.warmth}%`);
+  if(Number.isFinite(effects.deharsh)&&effects.deharsh>0)parts.push(`絲滑${effects.deharsh}%`);
+  if(Number.isFinite(effects.punch)&&effects.punch>0)parts.push(`貼耳${effects.punch}%`);
   if(Number.isFinite(effects.air)&&effects.air>0)parts.push(`空氣感${effects.air}%`);
   const compression={light:'輕度',medium:'中度',strong:'強穩'}[effects.compression];
   if(compression)parts.push('壓縮'+compression);
@@ -61,6 +65,10 @@ export function vocalEffects(value={},duration=3600) {
   const hpfRaw=value.hpfHz===undefined?0:value.hpfHz;
   if(!Number.isFinite(hpfRaw)||(hpfRaw!==0&&(hpfRaw<50||hpfRaw>180)))throw new Error('低切頻率需為 0（關閉）或介於 50 與 180 Hz。');
   const hpfHz=hpfRaw;
+  const clarity=number(value.clarity,0,0,100,'清亮通透／消悶激勵（%）');
+  const warmth=number(value.warmth,0,0,100,'真空管磁厚／去刺耳（%）');
+  const deharsh=number(value.deharsh,0,0,100,'絲滑去刺耳／高音柔順（%）');
+  const punch=number(value.punch,0,0,100,'平行壓縮／微立體貼耳（%）');
   const air=number(value.air,0,0,100,'空氣感／臨場光澤（%）');
   const doubler=number(value.doubler,0,0,100,'雙軌加厚（%）');
   const ducking=number(value.ducking,0,0,100,'伴奏人聲讓位（%）');
@@ -97,7 +105,7 @@ export function vocalEffects(value={},duration=3600) {
   for(let i=0;i<effectRegions.length;i++)if(effectRegions[i].end<=effectRegions[i].start||(i&&effectRegions[i].start<effectRegions[i-1].end))throw Error('局部效果結束需晚於開始，且區段不可重疊。');
   return {
     version:1,eq,compression,reverb,regions,
-    ...(hpfHz?{hpfHz}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(normalize?{normalize:true}:{}),
+    ...(hpfHz?{hpfHz}:{}),...(clarity?{clarity}:{}),...(warmth?{warmth}:{}),...(deharsh?{deharsh}:{}),...(punch?{punch}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(normalize?{normalize:true}:{}),
     ...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(value.echo||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{}),
   };
 }
@@ -183,6 +191,17 @@ export function reverbImpulse(context,recipe){
 function warmSaturationCurve(){
   return Float32Array.from({length:2049},(_,i)=>{const x=i/1024-1;return Math.tanh(1.6*x+.12*x*x)/Math.tanh(1.6);});
 }
+function brillianceExciterCurve(){
+  return Float32Array.from({length:2049},(_,i)=>{const x=i/1024-1;return Math.tanh(2.4*x+.22*x*x)/Math.tanh(2.4);});
+}
+function tubeWarmthCurve(){
+  const norm=Math.tanh(1.9);
+  return Float32Array.from({length:2049},(_,i)=>{const x=i/1024-1;return Math.tanh(1.9*(x+.16*x*x))/norm;});
+}
+function velvetSoftCurve(){
+  const norm=Math.tanh(1.25);
+  return Float32Array.from({length:2049},(_,i)=>{const x=i/1024-1;return Math.tanh(1.25*x)/norm;});
+}
 export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=Infinity}={}){
   const nodes=[];let output=source;
   const append=node=>{output.connect(node);nodes.push(node);output=node;};
@@ -193,6 +212,52 @@ export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=I
   for(const [band,type,frequency,q] of [['low','lowshelf',180,.75],['mid','peaking',1800,.9],['high','highshelf',5500,.75]]){
     if(!recipe.eq[band])continue;
     const filter=context.createBiquadFilter();filter.type=type;filter.frequency.value=Math.min(frequency,context.sampleRate*.45);filter.Q.value=q;filter.gain.value=recipe.eq[band];append(filter);
+  }
+  if(recipe.clarity){
+    const c=recipe.clarity/100;
+    const mud=context.createBiquadFilter();mud.type='peaking';mud.frequency.value=280;mud.Q.value=1.15;mud.gain.value=-4.2*c;append(mud);
+    const pres=context.createBiquadFilter();pres.type='peaking';pres.frequency.value=Math.min(3600,context.sampleRate*.44);pres.Q.value=.85;pres.gain.value=5.5*c;append(pres);
+    // High-band isolated harmonic exciter: keep linear bleed modest (~0.14 max) to prevent 3-4 kHz phase notches while adding clean upper harmonics.
+    const excHpIn=context.createBiquadFilter(),excDrive=context.createGain(),excShaper=context.createWaveShaper(),excHpOut=context.createBiquadFilter(),excLpOut=context.createBiquadFilter(),excWet=context.createGain(),excDry=context.createGain(),excSum=context.createGain(),sparkle=context.createBiquadFilter();
+    excHpIn.type='highpass';excHpIn.frequency.value=Math.min(3000,context.sampleRate*.42);excHpIn.Q.value=Math.SQRT1_2;
+    excDrive.gain.value=1.6;excShaper.curve=brillianceExciterCurve();excShaper.oversample='4x';
+    excHpOut.type='highpass';excHpOut.frequency.value=Math.min(4800,context.sampleRate*.43);excHpOut.Q.value=Math.SQRT1_2;
+    excLpOut.type='lowpass';excLpOut.frequency.value=Math.min(15000,context.sampleRate*.44);excLpOut.Q.value=Math.SQRT1_2;
+    excWet.gain.value=.045*c;excDry.gain.value=1;
+    sparkle.type='highshelf';sparkle.frequency.value=Math.min(8500,context.sampleRate*.44);sparkle.Q.value=.7;sparkle.gain.value=3.0*c;
+    output.connect(excDry);excDry.connect(excSum);
+    output.connect(excHpIn);excHpIn.connect(excDrive);excDrive.connect(excShaper);excShaper.connect(excHpOut);excHpOut.connect(excLpOut);excLpOut.connect(excWet);excWet.connect(excSum);
+    excSum.connect(sparkle);
+    nodes.push(excHpIn,excDrive,excShaper,excHpOut,excLpOut,excWet,excDry,excSum,sparkle);output=sparkle;
+  }
+  if(recipe.warmth){
+    const w=recipe.warmth/100;
+    const chest=context.createBiquadFilter();chest.type='peaking';chest.frequency.value=185;chest.Q.value=.9;chest.gain.value=3.6*w;append(chest);
+    const nasal=context.createBiquadFilter();nasal.type='peaking';nasal.frequency.value=Math.min(2900,context.sampleRate*.44);nasal.Q.value=1.3;nasal.gain.value=-2.8*w;append(nasal);
+    // Asymmetric even-harmonic tube saturation + 9.5 kHz silky smoothing for thin or harsh microphones.
+    const tDry=context.createGain(),tShaper=context.createWaveShaper(),tDc=context.createBiquadFilter(),tLp=context.createBiquadFilter(),tWet=context.createGain(),tSum=context.createGain(),tSilk=context.createBiquadFilter();
+    tDry.gain.value=1-.14*w;tShaper.curve=tubeWarmthCurve();tShaper.oversample='4x';
+    tDc.type='highpass';tDc.frequency.value=35;tDc.Q.value=Math.SQRT1_2;
+    tLp.type='lowpass';tLp.frequency.value=Math.min(4500,context.sampleRate*.44);tLp.Q.value=Math.SQRT1_2;
+    tWet.gain.value=.18*w;
+    tSilk.type='highshelf';tSilk.frequency.value=Math.min(9500,context.sampleRate*.44);tSilk.Q.value=.7;tSilk.gain.value=-1.5*w;
+    output.connect(tDry);tDry.connect(tSum);
+    output.connect(tShaper);tShaper.connect(tDc);tDc.connect(tLp);tLp.connect(tWet);tWet.connect(tSum);
+    tSum.connect(tSilk);
+    nodes.push(tDry,tShaper,tDc,tLp,tWet,tSum,tSilk);output=tSilk;
+  }
+  if(recipe.deharsh){
+    const d=recipe.deharsh/100;
+    const glare=context.createBiquadFilter();glare.type='peaking';glare.frequency.value=Math.min(3100,context.sampleRate*.44);glare.Q.value=1.35;glare.gain.value=-3.4*d;append(glare);
+    const velvet=context.createBiquadFilter();velvet.type='peaking';velvet.frequency.value=220;velvet.Q.value=1.0;velvet.gain.value=1.5*d;append(velvet);
+    // Symmetrical velvet tanh soft-clipper + 11 kHz air sheen smooths shrill highs without making vocals dull.
+    const vDry=context.createGain(),vShaper=context.createWaveShaper(),vWet=context.createGain(),vSum=context.createGain(),silkyAir=context.createBiquadFilter();
+    vDry.gain.value=1-.12*d;vShaper.curve=velvetSoftCurve();vShaper.oversample='4x';vWet.gain.value=.14*d;
+    silkyAir.type='highshelf';silkyAir.frequency.value=Math.min(11000,context.sampleRate*.44);silkyAir.Q.value=.7;silkyAir.gain.value=3.2*d;
+    output.connect(vDry);vDry.connect(vSum);
+    output.connect(vShaper);vShaper.connect(vWet);vWet.connect(vSum);
+    vSum.connect(silkyAir);
+    nodes.push(vDry,vShaper,vWet,vSum,silkyAir);output=silkyAir;
   }
   if(recipe.air){
     const wetRatio=recipe.air/100;
@@ -209,6 +274,30 @@ export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=I
     const compressor=context.createDynamicsCompressor();
     compressor.threshold.value=cp.t;compressor.knee.value=12;compressor.ratio.value=cp.r;compressor.attack.value=.012;compressor.release.value=.16;append(compressor);
     const makeup=context.createGain();makeup.gain.value=10**(cp.m/20);append(makeup);
+  }
+  if(recipe.punch){
+    const p=recipe.punch/100;
+    // NY Parallel Compression (lifts delicate breaths & vibrato) + invisible 19/29 ms micro-space stereo width.
+    const pDry=context.createGain(),pHp=context.createBiquadFilter(),pComp=context.createDynamicsCompressor(),pPres=context.createBiquadFilter(),pWet=context.createGain(),pSum=context.createGain();
+    pDry.gain.value=1-.18*p;
+    pHp.type='highpass';pHp.frequency.value=180;pHp.Q.value=Math.SQRT1_2;
+    pComp.threshold.value=-36;pComp.knee.value=8;pComp.ratio.value=10;pComp.attack.value=.004;pComp.release.value=.09;
+    pPres.type='peaking';pPres.frequency.value=Math.min(3200,context.sampleRate*.44);pPres.Q.value=1.0;pPres.gain.value=2.6;
+    pWet.gain.value=.36*p;
+    output.connect(pDry);pDry.connect(pSum);
+    output.connect(pHp);pHp.connect(pComp);pComp.connect(pPres);pPres.connect(pWet);pWet.connect(pSum);
+    nodes.push(pDry,pHp,pComp,pPres,pWet,pSum);output=pSum;
+
+    const msSum=context.createGain(),msHp=context.createBiquadFilter(),msLp=context.createBiquadFilter();
+    msHp.type='highpass';msHp.frequency.value=350;msLp.type='lowpass';msLp.frequency.value=Math.min(5500,context.sampleRate*.44);
+    output.connect(msSum);output.connect(msHp);msHp.connect(msLp);nodes.push(msSum,msHp,msLp);
+    for(const [sec,panVal] of [[.019,-.70],[.029,.70]]){
+      const del=context.createDelay(1),g=context.createGain(),pan=context.createStereoPanner();
+      del.delayTime.value=sec;g.gain.value=.14*p;pan.pan.value=panVal;
+      msLp.connect(del);del.connect(g);g.connect(pan);pan.connect(msSum);
+      nodes.push(del,g,pan);
+    }
+    output=msSum;
   }
   if(recipe.doubler){
     const wetGain=.36*(recipe.doubler/100);

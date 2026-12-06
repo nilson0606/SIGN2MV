@@ -576,15 +576,15 @@ def plan_premium(parts: Sequence[Tuple[str, str]], seed: int, world: Dict[str, A
             pl = st["chorus"]
         elif sec == "bridge":
             if k == 0:
-                place, stay, here = st["bridge"], 2, 0
+                place, stay, here = st["bridge"], 1, 0
             elif stay <= 0:
-                place, stay, here = walk[wi % len(walk)], 2, 0
+                place, stay, here = walk[wi % len(walk)], 1, 0
                 wi += 1
             stay -= 1
             pl = place
         else:
             if stay <= 0:
-                place, stay, here = walk[wi % len(walk)], r.choice((2, 3, 3)), 0
+                place, stay, here = walk[wi % len(walk)], r.choice((1, 1, 2)), 0
                 wi += 1
             stay -= 1
             pl = place

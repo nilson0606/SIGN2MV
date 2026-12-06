@@ -14,6 +14,7 @@ from PIL import Image
 
 from . import card_gemini as G
 from . import card_gemini_svg as S
+from . import card_gemini_svg_worlds as SW
 
 W, H = S.W, S.H
 
@@ -67,6 +68,15 @@ def _draw_cotton_cloud(doc: S.SVGDoc, cx: float, cy: float, sc: float, col: Tupl
     doc.add('</g>')
 
 
+def _draw_cute_cottage(doc: S.SVGDoc, cx: float, by: float, sc: float, col: Tuple[int, int, int], glow: Tuple[int, int, int]) -> None:
+    doc.add(f'<g transform="translate({cx:.1f},{by:.1f}) scale({sc:.2f})">')
+    doc.add(f'<rect x="-42" y="-52" width="84" height="56" rx="10" fill="#fff7ee"/>')
+    doc.add(f'<path d="M-54,-48 Q0,-96 54,-48 Z" fill="{S.hx(col)}"/>')
+    doc.glow(0, -24, 24, glow, 0.72)
+    doc.add('<circle cx="0" cy="-24" r="11" fill="#ffe794"/>')
+    doc.add('</g>')
+
+
 def _draw_cute_scene(
     doc: S.SVGDoc,
     family: str,
@@ -75,6 +85,7 @@ def _draw_cute_scene(
     frame: str,
     pal: Dict[str, Any],
     r: random.Random,
+    v: int = 0,
 ) -> Tuple[float, Optional[Tuple[float, float]], float]:
     ground = 795.0
     far, mid, near, acc, glow, water = pal["far"], pal["mid"], pal["near"], pal["acc"], pal["glow"], pal["water"]
@@ -87,29 +98,61 @@ def _draw_cute_scene(
         doc.glow(960, 425, 420, glow, 0.90)
         doc.add(f'<circle cx="960" cy="425" r="235" fill="{S.hx(glow)}" opacity="0.95"/>')
     elif light == "night":
-        ox, oy = 1480.0, 215.0
+        ox, oy = (1480.0 if v != 1 else 440.0), 215.0
         orb_xy = (ox, oy)
         doc.glow(ox, oy, 210, glow, 0.78)
         doc.add(f'<circle cx="{ox:.1f}" cy="{oy:.1f}" r="58" fill="{S.hx(glow)}"/>')
         doc.add(f'<circle cx="{ox + 20:.1f}" cy="{oy - 12:.1f}" r="48" fill="{S.hx(pal["sky"][0][1])}"/>')
-        for _ in range(32):
+        for _ in range(34):
             sx, sy, sr = r.uniform(60, W - 60), r.uniform(40, 380), r.uniform(2, 5)
             doc.add(f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="{sr:.1f}" fill="#fffbe2" opacity="0.88"/>')
     else:
-        ox, oy = 1450.0, 225.0
+        ox, oy = (1450.0 if v != 1 else 470.0), 225.0
         orb_xy = (ox, oy)
         doc.glow(ox, oy, 240, glow, 0.85)
         doc.add(f'<circle cx="{ox:.1f}" cy="{oy:.1f}" r="66" fill="{S.hx(glow)}"/>')
 
     if family == "indoor":
         wall = S.mix(pal["sky"][1][1], (255, 246, 236), 0.55)
+        sky_g = doc.lin_grad([(o, c, 1.0) for o, c in pal["sky"]])
         doc.add(f'<rect width="{W}" height="{H}" fill="{S.hx(wall)}"/>')
-        doc.add(f'<rect x="300" y="95" width="1320" height="545" rx="34" fill="{doc.lin_grad([(o, c, 1.0) for o, c in pal["sky"]])}" stroke="#fffaf4" stroke-width="16"/>')
-        doc.add(f'<line x1="960" y1="95" x2="960" y2="640" stroke="#fffaf4" stroke-width="10"/>')
+        if sub == "train":
+            for wx0 in (180, 740, 1300):
+                doc.add(f'<rect x="{wx0}" y="145" width="440" height="390" rx="44" fill="{sky_g}" stroke="#fffaf4" stroke-width="14"/>')
+                _draw_cotton_cloud(doc, wx0 + 210, 260, 0.75, (255, 252, 248))
+            doc.add('<path d="M180,95 Q960,155 1740,95" fill="none" stroke="#f79bb4" stroke-width="5" stroke-dasharray="18 14"/>')
+        elif sub in ("library", "classroom"):
+            doc.add(f'<rect x="640" y="105" width="640" height="525" rx="28" fill="{sky_g}" stroke="#fffaf4" stroke-width="14"/>')
+            for bx0 in (120, 1440):
+                doc.add(f'<rect x="{bx0}" y="110" width="360" height="650" rx="18" fill="{S.hx(S.mix(far, (255, 244, 232), 0.35))}" stroke="#fffaf4" stroke-width="8"/>')
+                for sy in range(215, 700, 115):
+                    doc.add(f'<line x1="{bx0 + 18}" y1="{sy}" x2="{bx0 + 342}" y2="{sy}" stroke="#fffaf4" stroke-width="7" stroke-linecap="round"/>')
+                    for kx in range(bx0 + 34, bx0 + 320, 34):
+                        bc = CUTE_WEAR[kx % len(CUTE_WEAR)]
+                        doc.add(f'<rect x="{kx}" y="{sy - 56}" width="24" height="52" rx="6" fill="{S.hx(bc)}"/>')
+        elif sub == "cafe":
+            doc.add(f'<rect x="260" y="115" width="1400" height="520" rx="34" fill="{sky_g}" stroke="#fffaf4" stroke-width="16"/>')
+            # Striped pastry-shop awning at top of window
+            for ix, bx in enumerate(range(260, 1660, 140)):
+                col = acc if ix % 2 == 0 else (255, 248, 240)
+                doc.add(f'<path d="M{bx},115 L{bx + 140},115 L{bx + 140},178 A70,28 0 0,1 {bx},178 Z" fill="{S.hx(col)}"/>')
+        else:
+            if v == 1:
+                doc.add(f'<rect x="260" y="105" width="580" height="515" rx="36" fill="{sky_g}" stroke="#fffaf4" stroke-width="14"/>')
+                doc.add(f'<rect x="1080" y="105" width="580" height="515" rx="36" fill="{sky_g}" stroke="#fffaf4" stroke-width="14"/>')
+            elif v == 2:
+                doc.add(f'<path d="M460,640 L460,290 A500,185 0 0,1 1460,290 L1460,640 Z" fill="{sky_g}" stroke="#fffaf4" stroke-width="16"/>')
+                doc.add(f'<circle cx="310" cy="560" r="68" fill="{S.hx(acc)}" opacity="0.65"/>')
+                doc.add(f'<rect x="278" y="610" width="64" height="72" rx="12" fill="{S.hx(mid)}"/>')
+            else:
+                doc.add(f'<rect x="300" y="95" width="1320" height="545" rx="34" fill="{sky_g}" stroke="#fffaf4" stroke-width="16"/>')
+                doc.add(f'<line x1="960" y1="95" x2="960" y2="640" stroke="#fffaf4" stroke-width="10"/>')
+            # Cute pennant garland
+            doc.add(f'<path d="M320,135 Q960,210 1600,135" fill="none" stroke="{S.hx(acc)}" stroke-width="4"/>')
         doc.add(f'<rect x="0" y="{ground - 20:.1f}" width="{W}" height="{H - ground + 20:.1f}" fill="{S.hx(S.mix(mid, (238, 220, 198), 0.5))}"/>')
         return ground, orb_xy, orb_r
 
-    for cx0, cy0, sc in ((320, 185, 1.15), (780, 130, 0.85), (1240, 210, 1.25), (1680, 160, 0.9)):
+    for cx0, cy0, sc in ((280 + v * 45, 185, 1.15), (760 + v * 35, 130, 0.85), (1210 - v * 35, 210, 1.25), (1650 - v * 25, 160, 0.9)):
         _draw_cotton_cloud(doc, cx0, cy0, sc, (255, 252, 248) if light != "night" else far)
 
     if family == "water":
@@ -118,22 +161,81 @@ def _draw_cute_scene(
         for wy in range(648, int(ground) - 10, 28):
             wx = 260 + (wy * 37) % 1100
             doc.add(f'<path d="M{wx},{wy} Q{wx + 45},{wy - 8} {wx + 90},{wy}" fill="none" stroke="#fffdf8" stroke-width="3" opacity="0.48" stroke-linecap="round"/>')
+        if sub == "boardwalk":
+            # Seaside pastel Ferris wheel & bunting garlands
+            doc.add(f'<circle cx="340" cy="465" r="128" fill="none" stroke="{S.hx(acc)}" stroke-width="8" opacity="0.72"/>')
+            for a in range(0, 360, 45):
+                gx = 340 + 128 * math.cos(math.radians(a))
+                gy = 465 + 128 * math.sin(math.radians(a))
+                doc.add(f'<circle cx="{gx:.1f}" cy="{gy:.1f}" r="14" fill="{S.hx(glow)}"/>')
+        elif sub == "bridge":
+            doc.add(f'<path d="M220,685 Q960,555 1700,685 L1700,720 Q960,605 220,720 Z" fill="#fff7ee"/>')
+            doc.add(f'<path d="M220,665 Q960,535 1700,665" fill="none" stroke="{S.hx(acc)}" stroke-width="6"/>')
+        elif sub == "coast":
+            # Striped pastel lighthouse & sailboat
+            lx = 260 if v != 1 else 1660
+            doc.add(f'<polygon points="{lx - 26},630 {lx - 14},435 {lx + 14},435 {lx + 26},630" fill="#fffaf4"/>')
+            doc.add(f'<rect x="{lx - 20}" y="515" width="40" height="24" fill="{S.hx(acc)}"/>')
+            doc.glow(lx, 425, 65, glow, 0.85)
+            doc.add(f'<circle cx="{lx}" cy="425" r="14" fill="{S.hx(glow)}"/>')
 
     # Soft rolling pastel hills
     doc.add(f'<path d="M-20,{ground + 20} C340,560 660,565 960,635 C1280,555 1620,560 1940,630 L1940,{ground + 30} Z" fill="{S.hx(far)}" opacity="0.92"/>')
     doc.add(f'<path d="M-20,{ground + 25} C380,625 760,665 1140,635 C1480,605 1740,645 1940,675 L1940,{ground + 35} Z" fill="{S.hx(mid)}"/>')
 
-    # Whimsical storybook cottage silhouette on far left hill if garden/urban
-    if family in ("garden", "urban", "snow"):
-        hx0, hy0 = 240.0, 650.0
-        doc.add(f'<rect x="{hx0 - 42}" y="{hy0 - 52}" width="84" height="56" rx="8" fill="#fff7ee"/>')
-        doc.add(f'<path d="M{hx0 - 54},{hy0 - 48} Q{hx0},{hy0 - 94} {hx0 + 54},{hy0 - 48} Z" fill="{S.hx(acc)}"/>')
-        doc.glow(hx0, hy0 - 24, 24, glow, 0.72)
-        doc.add(f'<circle cx="{hx0}" cy="{hy0 - 24}" r="11" fill="#ffe794"/>')
+    if family == "mountain":
+        if sub == "aurora":
+            doc.add(f'<path d="M-20,255 C340,155 720,305 1100,185 C1420,95 1720,235 1960,155 L1960,260 C1680,330 1380,210 1080,290 C720,385 320,245 -20,335 Z" fill="{S.hx(glow)}" opacity="0.45" filter="url(#b_md)"/>')
+        elif sub == "desert":
+            doc.add(f'<path d="M-20,795 Q420,545 920,645 T1940,565 L1940,815 Z" fill="{S.hx(S.mix(glow, acc, 0.25))}"/>')
+        else:
+            # Rainbow arc & hot air balloon!
+            for k, rcol in enumerate(((252, 174, 184), (252, 218, 152), (176, 226, 184), (166, 214, 246))):
+                doc.add(f'<path d="M{260 + k * 24},720 A{700 - k * 24},{430 - k * 18} 0 0,1 {1660 - k * 24},720" fill="none" stroke="{S.hx(rcol)}" stroke-width="14" opacity="0.52"/>')
+            bx, by = (340 if v != 1 else 1560), 275
+            doc.add(f'<ellipse cx="{bx}" cy="{by}" rx="56" ry="68" fill="{S.hx(acc)}"/>')
+            doc.add(f'<ellipse cx="{bx}" cy="{by}" rx="28" ry="68" fill="{S.hx(glow)}" opacity="0.82"/>')
+            doc.add(f'<rect x="{bx - 16}" y="{by + 84}" width="32" height="22" rx="4" fill="#b47e5c"/>')
+    elif family == "urban":
+        if sub == "plaza":
+            doc.add(f'<circle cx="1560" cy="465" r="130" fill="none" stroke="{S.hx(acc)}" stroke-width="8" opacity="0.78"/>')
+            for a in range(0, 360, 45):
+                doc.add(f'<circle cx="{1560 + 130 * math.cos(math.radians(a)):.1f}" cy="{465 + 130 * math.sin(math.radians(a)):.1f}" r="14" fill="{S.hx(glow)}"/>')
+        elif sub in ("station", "highway"):
+            _draw_cute_cottage(doc, 260, 665, 1.0, acc, glow)
+            doc.add(f'<path d="M560,805 Q960,670 1360,720 Q1680,760 1940,690 L1940,835 Z" fill="#f7eadb" opacity="0.88"/>')
+        else:
+            for cx, sc_c, ccol in ((240, 1.0, acc), (445, 0.85, (156, 212, 224)), (1450, 0.92, (252, 214, 146)), (1670, 1.05, (210, 186, 238))):
+                _draw_cute_cottage(doc, cx, 675, sc_c, ccol, glow)
+    elif family == "snow":
+        if sub == "town":
+            for cx, sc_c in ((240, 1.0), (455, 0.82), (1655, 0.96)):
+                _draw_cute_cottage(doc, cx, 660, sc_c, acc, glow)
+        else:
+            # Cute scarfed snowman + frosted evergreens
+            sx = 280 if v != 1 else 1640
+            doc.add(f'<ellipse cx="{sx}" cy="745" rx="42" ry="36" fill="#ffffff"/>')
+            doc.add(f'<ellipse cx="{sx}" cy="692" rx="28" ry="26" fill="#ffffff"/>')
+            doc.add(f'<rect x="{sx - 22}" y="712" width="44" height="12" rx="5" fill="{S.hx(acc)}"/>')
+            doc.add(f'<circle cx="{sx - 9}" cy="688" r="3" fill="#5e4338"/><circle cx="{sx + 9}" cy="688" r="3" fill="#5e4338"/>')
+    elif family == "garden":
+        if sub == "lavender":
+            doc.add(f'<rect x="260" y="555" width="38" height="115" fill="#fff7ee"/>')
+            doc.add(f'<path d="M225,575 L333,575 M279,520 L279,630" stroke="{S.hx(acc)}" stroke-width="6"/>')
+            for k in range(-4, 5):
+                doc.add(f'<line x1="{960 + k * 75}" y1="710" x2="{960 + k * 215}" y2="{H}" stroke="#b694ec" stroke-width="14" opacity="0.65"/>')
+        elif sub == "blossom":
+            for tx in (210, 1710):
+                doc.add(f'<circle cx="{tx}" cy="610" r="95" fill="#ffb8ce" opacity="0.88"/>')
+                doc.add(f'<circle cx="{tx + 45}" cy="640" r="65" fill="#ffd2e0" opacity="0.82"/>')
+        elif sub == "bamboo":
+            for bx in (150, 235, 1685, 1770):
+                doc.add(f'<line x1="{bx}" y1="795" x2="{bx + r.uniform(-18, 18):.1f}" y2="85" stroke="{S.hx(near)}" stroke-width="14" opacity="0.82"/>')
+        else:
+            _draw_cute_cottage(doc, 240 if v != 1 else 1680, 650, 1.0, acc, glow)
 
     fg_g = doc.lin_grad([(0.0, mid if family != "snow" else (246, 250, 255), 1.0), (1.0, near if family != "snow" else (216, 228, 246), 1.0)])
     doc.add(f'<path d="M-20,{ground + 12:.1f} Q480,{ground - 36:.1f} 960,{ground - 12:.1f} Q1440,{ground + 12:.1f} 1940,{ground - 22:.1f} L1940,{H} L-20,{H} Z" fill="{fg_g}"/>')
-    # Tiny daisies dotted on meadow grass
     if family in ("garden", "mountain"):
         for _ in range(18):
             fx, fy = r.uniform(40, W - 40), r.uniform(ground + 16, H - 45)
@@ -227,11 +329,12 @@ def _draw_cute_person(
     doc.add("</g>")
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
+    h_seed = G.make_seed("svg_cute", spec, seed, info["n"] + int(look or 0) * 13)
     light = info["light"] if info["light"] in CUTE_PAL else "day"
     bp = CUTE_PAL[light]
-    hue_deg, sat_mul = G.world_hue(world, seed)
+    hue_deg, sat_mul = G.world_hue(world, h_seed)
 
     def t(c: Tuple[int, int, int]) -> Tuple[int, int, int]:
         return S.shift(c, hue_deg * 0.65, sat_mul)
@@ -242,11 +345,11 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
         "near": t(bp["near"]), "acc": t(bp["acc"]), "water": t(bp["water"]),
     }
 
-    r_sc = random.Random(G.make_seed("svg_cute", spec, seed, info["n"]))
-    doc = S.SVGDoc(seed)
+    r_sc = random.Random(h_seed)
+    doc = S.SVGDoc(h_seed)
     doc.sky_rect(pal["sky"], 0.0, 0.0, 0.25, 1.0)
 
-    family, sub = G.classify_scene(info, seed)
+    family, sub = G.classify_scene(info, h_seed, look=look)
     frame = str(info["frame"] or "mid").lower()
     if frame == "window" and family == "indoor":
         frame = "mid"
@@ -256,11 +359,15 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     if frame == "hands":
         doc.add(f'<rect width="{W}" height="{H}" fill="{S.hx(pal["near"])}" opacity="0.56"/>')
         S.draw_vector_hands_closeup(doc, "cute", (248, 152, 174), (154, 212, 204), pal["acc"], pal["glow"], (255, 232, 218), (246, 208, 190), info["prop"])
-        return S.finish_svg_card(doc, info, "cute", pal["near"], (255, 248, 240), pal["mid"], pal["glow"], pal["acc"], ref_x, 795.0, None, 0.0, seed)
+        return S.finish_svg_card(doc, info, "cute", pal["near"], (255, 248, 240), pal["mid"], pal["glow"], pal["acc"], ref_x, 795.0, None, 0.0, h_seed)
 
-    ground, orb_xy, orb_r = _draw_cute_scene(doc, family, sub, light, frame, pal, r_sc)
-    S.draw_vector_landmark(doc, info["landmark"], pos, info["view"], 625.0 if family == "water" else ground - 165.0,
-                           pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "cute")
+    v = G.cycle_variant("svg_cute", spec, seed, info["n"], look, 3)
+    if family == "world":
+        ground, orb_xy, orb_r = SW.draw_world_svg(doc, "cute", sub, light, frame, pal, r_sc, v)
+    else:
+        ground, orb_xy, orb_r = _draw_cute_scene(doc, family, sub, light, frame, pal, r_sc, v)
+        S.draw_vector_landmark(doc, info["landmark"], pos, info["view"], 625.0 if family == "water" else ground - 165.0,
+                               pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "cute")
     S.draw_vector_foreground(doc, info["front"], ground, pal["near"], pal["acc"], pal["glow"], "cute", r_sc)
 
     roles = G.resolve_cast_roles(info["subject"], frame, info["who"], seed)
@@ -283,4 +390,4 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     S.draw_vector_weather(doc, info["weather"], family, pal["glow"], pal["sky"][0][1], r_sc)
     S.draw_vector_props(doc, info["prop"], info, ground, ref_x, orb_xy, orb_r, pal["acc"], pal["glow"], pal["near"], "cute", r_sc, has_people=bool(roles and frame != "still"))
 
-    return S.finish_svg_card(doc, info, "cute", pal["near"], (255, 248, 240), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, seed)
+    return S.finish_svg_card(doc, info, "cute", pal["near"], (255, 248, 240), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed)

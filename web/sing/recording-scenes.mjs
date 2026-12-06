@@ -104,17 +104,51 @@ export const studioMasterPresets={
     },
     softening:'off',
   },
-  // [Claude 2026-12-05] 錄起來偏悶的聲音：量過他的錄音，原始比原唱人聲 2 kHz 以上暗 4～8 dB，「清晰乾爽」補回一半。
-  // 齒音 35% 會再削掉約 3 dB 高頻，所以這組齒音只輕抑制 15%、高頻 +4、空氣感 60%、不加厚；量出來 5 kHz 以上跟原唱差不多亮（3.5～5 kHz 還少約 2.5 dB）。
-  studio_bright:{
-    label:'🔆 錄音室清亮（錄音偏悶時）',
-    help:'沿用「錄音室清晰乾爽」的低切、去噪、中度壓縮、伴奏讓位、短殘響與響度標準化，但齒音只輕抑制 15%、高頻 +4 dB、空氣感 60%、不加厚、殘響更明亮，適合錄起來偏悶的聲音。',
+  studio_bright_gemini:{
+    label:'💎 錄音室清亮（Gemini · 消悶通透＋高頻激勵）',
+    help:'110 Hz 低切＋280 Hz 消悶去桶音＋3.6 kHz 臨場咬字提亮＋高頻專屬諧波激勵（清亮 80%）＋7.5 kHz 分頻齒音保護＋50% 空氣感＋短板式亮澤殘響與伴奏讓位，明顯打開悶音、通透不刺耳。',
     effects:{
-      hpfHz:90,cleanup:{noise:35,deess:15,deessHz:6000,breath:25},
+      hpfHz:110,cleanup:{noise:40,deess:25,deessHz:7500,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:0,mid:2,high:4},air:60,compression:'medium',doubler:0,ducking:35,
-      reverb:9,reverbOptions:{space:'plate',decay:.7,preDelayMs:14},reverbTone:{brightness:15,width:85},
-      echo:echo(3,300,1,30,false),normalize:true,
+      eq:{low:-1,mid:2,high:4},clarity:80,air:50,compression:'medium',doubler:0,ducking:40,
+      reverb:10,reverbOptions:{space:'plate',decay:.8,preDelayMs:18},reverbTone:{brightness:25,width:90},
+      echo:echo(4,300,1,30,false),normalize:true,
+    },
+    softening:'off',
+  },
+  studio_warm_gemini:{
+    label:'🔥 錄音室磁厚溫暖（Gemini · 真空管暖厚／極乾爽）',
+    help:'85 Hz 低切＋185 Hz 貼耳胸腔共鳴＋偶次諧波真空管暖飽＋2.9 kHz 去鼻音尖刺（暖厚 80%）＋極短 5% 錄音室空間、零回聲，單薄或偏尖人聲立刻變磁性耐聽。',
+    effects:{
+      hpfHz:85,cleanup:{noise:35,deess:30,deessHz:6500,breath:25},
+      pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
+      eq:{low:1,mid:1,high:0},warmth:80,air:20,compression:'medium',doubler:0,ducking:35,
+      reverb:5,reverbOptions:{space:'studio',decay:.4,preDelayMs:8},reverbTone:{brightness:-10,width:75},
+      echo:echo(),normalize:true,
+    },
+    softening:'off',
+  },
+  studio_punch_gemini:{
+    label:'⚡ 現代貼耳流行（Gemini · 平行壓縮＋隱形微立體）',
+    help:'100 Hz 低切＋NY 平行重壓提細節＋19／29 ms 隱形微立體寬度（貼耳 75%）＋輕度清亮 35%＋伴奏讓位 45%＋極短 6% 房間反射、零回聲，小聲氣音與轉音清楚浮在最前排。',
+    effects:{
+      hpfHz:100,cleanup:{noise:35,deess:30,deessHz:7000,breath:20},
+      pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
+      eq:{low:0,mid:2,high:2},clarity:35,punch:75,air:35,compression:'light',doubler:0,ducking:45,
+      reverb:6,reverbOptions:{space:'room',decay:.45,preDelayMs:12},reverbTone:{brightness:10,width:85},
+      echo:echo(),normalize:true,
+    },
+    softening:'off',
+  },
+  studio_silky_gemini:{
+    label:'🫧 絲滑耐聽高音（Gemini · 去刺耳絲絨／零回聲）',
+    help:'95 Hz 低切＋3.1 kHz 動態消刺柔化（絲滑 80%）＋220 Hz 絲絨厚度＋11 kHz 細膩高音空氣感（空氣 40%）＋去齒音 40%＋極短 5% 房間反射、零回聲，尖亮高音不刺耳、長時間聽更滑順。',
+    effects:{
+      hpfHz:95,cleanup:{noise:35,deess:40,deessHz:7200,breath:25},
+      pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
+      eq:{low:1,mid:-1,high:1},warmth:25,deharsh:80,air:40,compression:'light',doubler:0,ducking:35,
+      reverb:5,reverbOptions:{space:'room',decay:.45,preDelayMs:10},reverbTone:{brightness:-5,width:65},
+      echo:echo(),normalize:true,
     },
     softening:'off',
   },

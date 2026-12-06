@@ -940,17 +940,18 @@ def finish_svg_card(
 # ---------------------------------------------------------------------------
 # Router
 # ---------------------------------------------------------------------------
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, variant: str = "svg_modern") -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, variant: str = "svg_modern",
+         look: int = 0) -> Image.Image:
     if variant not in SVG_VARIANTS:
         raise KeyError(variant)
     if variant == "svg_modern":
         from . import card_gemini_svg_modern
-        return card_gemini_svg_modern.draw(spec, world, seed)
+        return card_gemini_svg_modern.draw(spec, world, seed, look=look)
     if variant == "svg_ancient":
         from . import card_gemini_svg_ancient
-        return card_gemini_svg_ancient.draw(spec, world, seed)
+        return card_gemini_svg_ancient.draw(spec, world, seed, look=look)
     if variant == "svg_cute":
         from . import card_gemini_svg_cute
-        return card_gemini_svg_cute.draw(spec, world, seed)
+        return card_gemini_svg_cute.draw(spec, world, seed, look=look)
     from . import card_gemini_svg_scifi
-    return card_gemini_svg_scifi.draw(spec, world, seed)
+    return card_gemini_svg_scifi.draw(spec, world, seed, look=look)

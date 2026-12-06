@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from . import card_gemini as G
+from . import card_gemini_worlds as PW
 
 W, H = G.W, G.H
 
@@ -259,7 +260,7 @@ def _draw_modern_figure(c: G.Canvas, x: float, foot_y: float, h: float, role: st
 
 def _draw_modern_scenery(c: G.Canvas, family: str, sub: str, info: Dict[str, Any],
                          pal: Dict[str, Tuple[int, int, int]],
-                         orb_xy: Optional[Tuple[float, float]], orb_r: float) -> Tuple[float, Optional[int]]:
+                         orb_xy: Optional[Tuple[float, float]], orb_r: float, v: int = 0) -> Tuple[float, Optional[int]]:
     r = c.r
     landmark, light = info["landmark"], info["light"]
     far, mid, near, acc = G.rgba(pal["far"], 228), G.rgba(pal["mid"], 244), G.rgba(pal["near"], 255), G.rgba(pal["accent"], 235)
@@ -282,12 +283,36 @@ def _draw_modern_scenery(c: G.Canvas, family: str, sub: str, info: Dict[str, Any
     if family == "indoor":
         wall = G.lerp_rgb(pal["near"], pal["mid"], 0.42)
         floor = G.lerp_rgb(pal["near"], (24, 26, 36), 0.30)
-        if info["frame"] != "window":
-            c.rect(0, 0, 300, H, fill=G.rgba(wall, 248)); c.rect(1620, 0, W, H, fill=G.rgba(wall, 248))
-            c.rect(300, 0, 1620, 110, fill=G.rgba(wall, 248)); c.rect(300, 725, 1620, H, fill=G.rgba(floor, 252))
-            c.rect(300, 110, 1620, 124, fill=near); c.rect(300, 718, 1620, 732, fill=near)
-            for mx in (740, 1180):
-                c.rect(mx - 5, 110, mx + 5, 725, fill=near)
+        if sub == "train" and info["frame"] != "window":
+            c.rect(0, 0, W, 145, fill=G.rgba(wall, 248)); c.rect(0, 560, W, H, fill=G.rgba(floor, 252))
+            for mx in (0, 620, 1240, 1860):
+                c.rect(mx, 145, mx + 60, 560, fill=G.rgba(wall, 248))
+            c.line([(100, 95), (1820, 95)], near, 8.0)
+            for sx in range(260, 1700, 240):
+                c.line([(sx, 95), (sx, 165)], near, 3.0); c.ell(sx, 178, 14, 14, fill=None, outline=G.rgba(pal["glow"], 200), w=3.0)
+            return 845.0, None
+        if sub == "library" and info["frame"] != "window":
+            c.rect(0, 0, 540, H, fill=G.rgba(wall, 248)); c.rect(1380, 0, W, H, fill=G.rgba(wall, 248))
+            c.rect(540, 0, 1380, 110, fill=G.rgba(wall, 248)); c.rect(540, 725, 1380, H, fill=G.rgba(floor, 252))
+            for bx0 in (70, 1430):
+                for sy in range(210, 700, 115):
+                    c.line([(bx0, sy), (bx0 + 420, sy)], near, 6.0)
+                    for kx in range(bx0 + 18, bx0 + 390, 28):
+                        c.rect(kx, sy - r.randint(48, 86), kx + 20, sy - 2, fill=acc if r.random() < 0.4 else mid, r=2)
+        elif info["frame"] != "window":
+            if v == 2:
+                # Twin arched veranda windows + center pillar + warm floor rug
+                c.rect(0, 0, 260, H, fill=G.rgba(wall, 248)); c.rect(1660, 0, W, H, fill=G.rgba(wall, 248))
+                c.rect(840, 0, 1080, 725, fill=G.rgba(wall, 248))
+                c.rect(260, 0, 1660, 125, fill=G.rgba(wall, 248)); c.rect(260, 725, 1660, H, fill=G.rgba(floor, 252))
+                c.ell(960, 390, 68, 92, fill=acc, outline=near, w=4.0)
+            else:
+                c.rect(0, 0, 300 if v != 1 else 620, H, fill=G.rgba(wall, 248)); c.rect(1620, 0, W, H, fill=G.rgba(wall, 248))
+                c.rect(300, 0, 1620, 110, fill=G.rgba(wall, 248)); c.rect(300, 725, 1620, H, fill=G.rgba(floor, 252))
+                c.rect(300 if v != 1 else 620, 110, 1620, 124, fill=near); c.rect(300 if v != 1 else 620, 718, 1620, 732, fill=near)
+                if v == 0:
+                    for mx in (740, 1180):
+                        c.rect(mx - 5, 110, mx + 5, 725, fill=near)
             c.rect(345, 740, 420, 825, fill=acc, r=8); c.ell(382, 690, 56, 48, fill=mid)
         else:
             c.rect(0, 795, W, H, fill=G.rgba(floor, 252))
@@ -376,6 +401,14 @@ def _draw_modern_scenery(c: G.Canvas, family: str, sub: str, info: Dict[str, Any
         return 900.0, None
 
     if family == "mountain":
+        if sub == "aurora":
+            for ky, col in ((210, pal["glow"]), (280, pal["accent"])):
+                c.line([(float(x), ky + math.sin(x / 250.0) * 52.0) for x in range(0, W + 1, 120)], G.rgba(col, 130), 28.0)
+        elif sub == "desert":
+            c.poly([(-40, H), (-40, 715), (460, 540), (960, 650), (1480, 520), (W + 40, 680), (W + 40, H)], fill=far)
+            c.poly([(-40, H), (-40, 790), (560, 680), (1180, 765), (1740, 675), (W + 40, 750), (W + 40, H)], fill=mid)
+            c.rect(0, 845, W, H, fill=near)
+            return 905.0, None
         # High cloudsea ridge & lookout pines
         c.poly([(-40, H), (-40, 620), (380, 455), (840, 610), (1380, 430), (W + 40, 600), (W + 40, H)], fill=far)
         for _ in range(4):
@@ -387,25 +420,29 @@ def _draw_modern_scenery(c: G.Canvas, family: str, sub: str, info: Dict[str, Any
         c.rect(0, 845, W, H, fill=near)
         return 905.0, None
 
-    # family == "garden": sakura / autumn / lush sunlit park
+    # family == "garden": sakura / lavender / autumn / lush sunlit park
     c.poly([(-40, H), (-40, 690), (420, 600), (960, 665), (1480, 585), (W + 40, 670), (W + 40, H)], fill=far)
     c.poly([(-40, H), (-40, 770), (540, 715), (1120, 765), (1680, 705), (W + 40, 760), (W + 40, H)], fill=mid)
-    canopy_c = (246, 174, 194, 232) if sub == "blossom" else (G.rgba(pal["accent"], 225) if sub == "autumn" else mid)
-    for tx, th in ((210, 310), (420, 230), (1520, 240), (1710, 290)):
-        c.line([(tx, 875), (tx, 875 - th * 0.6)], near, 10)
-        c.ell(tx, 875 - th * 0.72, th * 0.34, th * 0.26, fill=canopy_c)
-    if sub in ("blossom", "autumn"):
-        for _ in range(28):
-            c.ell(r.uniform(80, W - 80), r.uniform(220, 830), 6, 4, fill=canopy_c)
+    if sub == "lavender":
+        for k in range(-5, 6):
+            c.line([(960 + k * 65, 760), (960 + k * 230, H)], (146, 102, 206, 175), 10.0)
+    else:
+        canopy_c = (246, 174, 194, 232) if sub == "blossom" else (G.rgba(pal["accent"], 225) if sub == "autumn" else mid)
+        for tx, th in ((210, 310), (420, 230), (1520, 240), (1710, 290)):
+            c.line([(tx, 875), (tx, 875 - th * 0.6)], near, 10)
+            c.ell(tx, 875 - th * 0.72, th * 0.34, th * 0.26, fill=canopy_c)
+        if sub in ("blossom", "autumn"):
+            for _ in range(28):
+                c.ell(r.uniform(80, W - 80), r.uniform(220, 830), 6, 4, fill=canopy_c)
     if landmark:
         G.draw_parts_landmark(c, landmark, lm_x, 765, 1.0, {"M": pal["mid"], "W": pal["sky2"], "R": pal["accent"]}, pal["glow"])
     c.rect(0, 855, W, H, fill=near)
     return 910.0, None
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
-    h_seed = G.make_seed("modern", spec, seed, info["n"])
+    h_seed = G.make_seed("modern", spec, seed, info["n"] + int(look or 0) * 13)
     r = random.Random(h_seed)
     hue_deg, sat_mul = G.world_hue(world, h_seed)
     base_pal = MODERN_PAL.get(info["light"], MODERN_PAL["golden"])
@@ -417,9 +454,13 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
 
     base = G.gradient_sky(pal["sky0"], pal["sky1"], pal["sky2"], orb_xy=orb_xy, orb_r=orb_r, glow_col=pal["glow"], glow_strength=0.40)
 
-    family, sub = G.classify_scene(info, h_seed)
+    family, sub = G.classify_scene(info, h_seed, look=look)
+    v = G.cycle_variant("modern", spec, seed, info["n"], look, 3)
     sc = G.Canvas(h_seed ^ 0x11)
-    ground, water_y = _draw_modern_scenery(sc, family, sub, info, pal, orb_xy, orb_r)
+    if family == "world":
+        ground, water_y = PW.draw_world_pillow(sc, "modern", sub, info, pal, orb_xy, orb_r, v)
+    else:
+        ground, water_y = _draw_modern_scenery(sc, family, sub, info, pal, orb_xy, orb_r, v)
     base = sc.composite_onto(base)
 
     if info["frame"] == "mirror" and info["base"] not in G.INDOOR_PLACES:

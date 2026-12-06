@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from . import card_gemini as G
+from . import card_gemini_worlds as PW
 
 W, H = G.W, G.H
 
@@ -232,9 +233,9 @@ def _draw_neon_grid(c: G.Canvas, horizon_y: float, pal: Dict[str, Tuple[int, int
     c.line([(0, horizon_y), (W, horizon_y)], grid_hi, 3.6)
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
-    h_seed = G.make_seed("scifi", spec, seed, info["n"])
+    h_seed = G.make_seed("scifi", spec, seed, info["n"] + int(look or 0) * 13)
     r = random.Random(h_seed)
     hue_deg, sat_mul = G.world_hue(world, h_seed)
     base_pal = SCIFI_PAL.get(info["light"], SCIFI_PAL["night"])
@@ -245,26 +246,35 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     base = G.gradient_sky(pal["sky0"], pal["sky1"], pal["sky2"], orb_xy=(pl_x, pl_y), orb_r=pl_r,
                           glow_col=pal["neon1"], glow_strength=0.32)
 
-    family, sub = G.classify_scene(info, h_seed)
+    family, sub = G.classify_scene(info, h_seed, look=look)
+    v = G.cycle_variant("scifi", spec, seed, info["n"], look, 3)
     sc = G.Canvas(h_seed ^ 0x11)
     horizon_y = 700.0
     lm_x = 440.0 if pl_x > 960 else 1480.0
 
-    # Deep starfield & ringed planet
-    for _ in range(135):
-        sx, sy, sr = r.uniform(20, W - 20), r.uniform(20, 620), r.choice((1.2, 1.8, 2.5, 3.4))
-        sc.ell(sx, sy, sr, sr, fill=G.rgba(pal["neon1"] if r.random() < 0.35 else (240, 246, 255), r.randint(110, 240)))
-    sc.ell(pl_x, pl_y, pl_r, pl_r, fill=G.rgba(pal["planet"], 220))
-    sc.ell(pl_x + pl_r * 0.35, pl_y - pl_r * 0.14, pl_r * 0.92, pl_r * 0.92, fill=G.rgba(pal["sky0"], 155))
-    sc.arc(pl_x, pl_y + 12, pl_r * 1.95, pl_r * 0.36, -18, 198, G.rgba(pal["neon1"], 210), 4.5)
-    sc.arc(pl_x, pl_y + 12, pl_r * 1.72, pl_r * 0.28, -12, 192, G.rgba(pal["neon2"], 150), 2.5)
-    sc.arc(W * 0.5, 860, 1080, 640, 200, 340, G.rgba(pal["neon1"], 85), 2.5)
+    if family != "world":
+        # Deep starfield & ringed planet
+        for _ in range(135):
+            sx, sy, sr = r.uniform(20, W - 20), r.uniform(20, 620), r.choice((1.2, 1.8, 2.5, 3.4))
+            sc.ell(sx, sy, sr, sr, fill=G.rgba(pal["neon1"] if r.random() < 0.35 else (240, 246, 255), r.randint(110, 240)))
+        sc.ell(pl_x, pl_y, pl_r, pl_r, fill=G.rgba(pal["planet"], 220))
+        sc.ell(pl_x + pl_r * 0.35, pl_y - pl_r * 0.14, pl_r * 0.92, pl_r * 0.92, fill=G.rgba(pal["sky0"], 155))
+        sc.arc(pl_x, pl_y + 12, pl_r * 1.95, pl_r * 0.36, -18, 198, G.rgba(pal["neon1"], 210), 4.5)
+        sc.arc(pl_x, pl_y + 12, pl_r * 1.72, pl_r * 0.28, -12, 192, G.rgba(pal["neon2"], 150), 2.5)
+        sc.arc(W * 0.5, 860, 1080, 640, 200, 340, G.rgba(pal["neon1"], 85), 2.5)
 
     water_y: Optional[int] = None
-    if family == "indoor":
-        # Starship panoramic observation deck looking out into ringed planet & starfield
+    if family == "world":
+        _, water_y = PW.draw_world_pillow(sc, "scifi", sub, info, pal, (pl_x, pl_y), pl_r, v)
+    elif family == "indoor":
+        # Starship deck / hyper-train / archive monoliths
         wall = G.rgba(pal["near"], 248)
-        if info["frame"] != "window":
+        if sub == "train" and info["frame"] != "window":
+            sc.rect(0, 0, W, 145, fill=wall); sc.rect(0, 560, W, H, fill=wall)
+            for mx in (0, 620, 1240, 1860):
+                sc.rect(mx, 145, mx + 60, 560, fill=wall)
+            sc.line([(120, 260), (1800, 235)], G.rgba(pal["neon1"], 165), 3.0)
+        elif info["frame"] != "window":
             sc.rect(0, 0, 220, H, fill=wall); sc.rect(1700, 0, W, H, fill=wall)
             sc.rect(220, 0, 1700, 95, fill=wall); sc.rect(220, 725, 1700, H, fill=wall)
             sc.rect(220, 95, 1700, 725, fill=None, outline=G.rgba(pal["neon1"], 210), w=5.0, r=26.0)
@@ -319,7 +329,7 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
         sc.rect(240, 440, 385, 515, fill=G.rgba(pal["neon2"], 45), outline=G.rgba(pal["neon2"], 215), w=2.5, r=6)
         sc.rect(1535, 455, 1680, 530, fill=G.rgba(pal["neon1"], 45), outline=G.rgba(pal["neon1"], 215), w=2.5, r=6)
 
-    if info["landmark"] and info["landmark"] != "none" and family != "indoor":
+    if info["landmark"] and info["landmark"] != "none" and family not in ("indoor", "world"):
         G.draw_parts_landmark(sc, info["landmark"], lm_x, horizon_y, 1.0,
                               {"M": pal["mid"], "W": pal["neon1"], "R": pal["neon2"]},
                               pal["neon1"], outline_col=G.rgba(pal["neon1"], 200), wireframe=True)
@@ -331,7 +341,7 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
         fg_p.rect(0, 865, W, H, fill=G.rgba(pal["near"], 252))
         fg_p.line([(0, 865), (W, 865)], G.rgba(pal["neon1"], 215), 3.5)
         base = fg_p.composite_onto(base, bloom=0.30)
-    elif family != "indoor":
+    elif family not in ("indoor", "world"):
         gr = G.Canvas(h_seed ^ 0x22)
         _draw_neon_grid(gr, horizon_y, pal)
         gr.line([(0, horizon_y - 22), (480, horizon_y - 22)], G.rgba(pal["neon2"], 135), 2.8)

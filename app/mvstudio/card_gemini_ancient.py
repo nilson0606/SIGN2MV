@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image
 
 from . import card_gemini as G
+from . import card_gemini_worlds as PW
 
 W, H = G.W, G.H
 
@@ -398,6 +399,14 @@ def _draw_ancient_world(bg_c: G.Canvas, sc: G.Canvas, family: str, sub: str, inf
         hy = 690
         if sub == "bridge":
             _draw_stone_bridge(sc, lm_side, hy + 2, 235.0, pal)
+        elif sub == "waterfall":
+            sc.rect(lm_side - 52, 465, lm_side + 52, hy + 15, fill=(242, 246, 250, 200), r=18)
+            sc.ell(lm_side, hy + 12, 110, 26, fill=(248, 250, 252, 185))
+        elif sub == "coast":
+            _draw_pavilion(sc, lm_side, 645, 0.96, pal)
+            sx_j = 1920.0 - lm_side
+            sc.poly([(sx_j - 42, hy + 14), (sx_j + 46, hy + 14), (sx_j + 28, hy + 28), (sx_j - 26, hy + 28)], fill=ink_near)
+            sc.poly([(sx_j - 6, hy + 12), (sx_j - 6, hy - 68), (sx_j + 34, hy - 42), (sx_j + 26, hy + 10)], fill=ink_mid)
         else:
             _draw_pavilion(sc, lm_side, hy + 8, 0.96, pal)
         # Graceful weeping willow anchored from side bank curving across top corner (垂柳)
@@ -414,19 +423,28 @@ def _draw_ancient_world(bg_c: G.Canvas, sc: G.Canvas, family: str, sub: str, inf
         return 905.0, hy, True
 
     if family == "mountain":
-        # Steep craggy Song cliffs, silver waterfall, cliffside pine & soaring cranes (雲海飛瀑・松鶴)
         shanshui_ridge(640, 285, ink_far, sharp=1.22)
+        if sub == "desert":
+            bg_c.poly([(-40, H), (-40, 680), (540, 560), (1120, 645), (1680, 550), (W + 40, 660), (W + 40, H)], fill=G.rgba(pal["gold"], 120))
+            sc.poly([(lm_side - 38, 725), (lm_side - 24, 585), (lm_side + 24, 585), (lm_side + 38, 725)], fill=ink_near)
+            sc.poly([(-40, H), (-40, 845), (620, 820), (1320, 848), (W + 40, 830), (W + 40, H)], fill=ink_near)
+            return 905.0, None, False
+        if sub == "aurora":
+            bg_c.line([(float(x), 240 + math.sin(x / 230.0) * 48.0) for x in range(0, W + 1, 120)], G.rgba(pal["mineral"], 125), 26.0)
         # Sea of clouds drifting between valleys
         for cy, cw in ((560, 560), (630, 720), (590, 480)):
             cx = r.uniform(280, W - 280)
             bg_c.rect(cx - cw * 0.5, cy - 22, cx + cw * 0.5, cy + 22, fill=G.rgba(pal["paper2"], 165), r=20)
         shanshui_ridge(705, 195, mineral, sharp=1.15)
-        # Dramatic silver waterfall pouring down opposite side from orb
-        wfx = 390.0 if orb_xy[0] > 960 else 1530.0
-        sc.rect(wfx - 46, 460, wfx + 46, 855, fill=(242, 246, 250, 195), r=18)
-        for sx in (-24, 0, 22):
-            sc.line([(wfx + sx, 468), (wfx + sx, 845)], G.rgba(pal["paper2"], 210), 4.0)
-        sc.ell(wfx, 845, 95, 28, fill=(248, 250, 252, 180))
+        if sub == "terraces":
+            for ty in (650, 705, 760):
+                sc.line([(0, ty), (960, ty - 24), (W, ty + 16)], G.rgba(pal["gold"], 155), 3.0)
+        else:
+            wfx = 390.0 if orb_xy[0] > 960 else 1530.0
+            sc.rect(wfx - 46, 460, wfx + 46, 855, fill=(242, 246, 250, 195), r=18)
+            for sx in (-24, 0, 22):
+                sc.line([(wfx + sx, 468), (wfx + sx, 845)], G.rgba(pal["paper2"], 210), 4.0)
+            sc.ell(wfx, 845, 95, 28, fill=(248, 250, 252, 180))
         # Cliffside gnarled welcoming pine (迎客松)
         px0 = 1580.0 if wfx < 960 else 340.0
         sc.line([(px0, 845), (px0 - (px0 - 960) * 0.14, 595), (px0 - (px0 - 960) * 0.24, 535)], ink_near, 11.0)
@@ -492,9 +510,9 @@ def _draw_ancient_world(bg_c: G.Canvas, sc: G.Canvas, family: str, sub: str, inf
     return 905.0, None, False
 
 
-def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Image.Image:
+def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look: int = 0) -> Image.Image:
     info = G.parse_spec(spec)
-    h_seed = G.make_seed("ancient", spec, seed, info["n"])
+    h_seed = G.make_seed("ancient", spec, seed, info["n"] + int(look or 0) * 13)
     r = random.Random(h_seed)
     hue_deg, sat_mul = G.world_hue(world, h_seed)
     base_pal = ANCIENT_PAL.get(info["light"], ANCIENT_PAL["dawn"])
@@ -507,20 +525,26 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     base = G.gradient_sky(pal["paper0"], pal["paper1"], pal["paper2"], orb_xy=orb_xy, orb_r=orb_r,
                           glow_col=pal["gold"] if info["light"] == "night" else (255, 248, 236), glow_strength=0.30)
 
-    # 2. Classify into 7 distinct classical Chinese scenery worlds
-    family, sub = G.classify_scene(info, h_seed)
+    # 2. Classify into 36+ classical Chinese scenery & full architectural worlds
+    family, sub = G.classify_scene(info, h_seed, look=look)
+    v = G.cycle_variant("ancient", spec, seed, info["n"], look, 3)
     bg_c = G.Canvas(h_seed ^ 0x11)
-    if info["weather"] != "rain" and family != "indoor":
+    show_ext_sky = (family != "indoor") and not (family == "world" and sub in PW.ENCLOSED_WORLDS)
+    if info["weather"] != "rain" and show_ext_sky and family != "world":
         orb_col = (248, 242, 224) if is_moon else pal["vermilion"]
         bg_c.ell(orb_xy[0], orb_xy[1], orb_r, orb_r, fill=G.rgba(orb_col, 228 if is_moon else 198))
-    if family != "indoor":
+    if show_ext_sky:
         for _ in range(3):
             cx, cy = r.uniform(220, W - 220), r.uniform(135, 380)
             bg_c.rect(cx - 190, cy - 14, cx + 190, cy + 14, fill=G.rgba(pal["paper2"], 135), r=14)
             bg_c.rect(cx - 95, cy - 30, cx + 125, cy - 4, fill=G.rgba(pal["paper2"], 115), r=13)
 
     sc = G.Canvas(h_seed ^ 0x22)
-    ground, water_y, draw_lotus = _draw_ancient_world(bg_c, sc, family, sub, info, pal, orb_xy, orb_r, r)
+    if family == "world":
+        ground, water_y = PW.draw_world_pillow(sc, "ancient", sub, info, pal, orb_xy, orb_r, v)
+        draw_lotus = False
+    else:
+        ground, water_y, draw_lotus = _draw_ancient_world(bg_c, sc, family, sub, info, pal, orb_xy, orb_r, r)
     _draw_cinnabar_seal(sc, W - 96 if orb_xy[0] < 960 else 54, 54, pal)
     base = bg_c.composite_onto(base, blur_px=1.8)
     base = sc.composite_onto(base)
@@ -529,9 +553,10 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0) -> Im
     if water_y is not None:
         base = G.water_reflect(base, water_y, pal["ink_far"], pal["paper2"], orb_xy, h_seed, clarity=0.60)
         wfg = G.Canvas(h_seed ^ 0x29)
-        bx = 1480.0 if orb_xy[0] > 960 else 420.0
-        wfg.poly([(bx - 92, water_y + 72), (bx + 92, water_y + 72), (bx + 62, water_y + 92), (bx - 62, water_y + 92)], fill=G.rgba(pal["ink_near"], 228))
-        wfg.pieslice(bx - 10, water_y + 74, 38, 30, 180, 360, fill=G.rgba(pal["ink_mid"], 230))
+        if family != "world":
+            bx = 1480.0 if orb_xy[0] > 960 else 420.0
+            wfg.poly([(bx - 92, water_y + 72), (bx + 92, water_y + 72), (bx + 62, water_y + 92), (bx - 62, water_y + 92)], fill=G.rgba(pal["ink_near"], 228))
+            wfg.pieslice(bx - 10, water_y + 74, 38, 30, 180, 360, fill=G.rgba(pal["ink_mid"], 230))
         if draw_lotus:
             # Floating jade lotus leaves & pink blossoms + glowing river lanterns (荷花河燈)
             for lx, ly in ((240, 775), (340, 800), (1560, 780), (1680, 805)):

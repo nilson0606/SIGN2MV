@@ -7,10 +7,28 @@
   smaller than 1920x1080 is now enlarged to fit it first (aspect kept, square pixels, so DVD-style wide pixels no
   longer stretch the lines) and the lines are drawn sharp at that size. Larger pictures are unchanged. Remake an
   existing lyric picture to get the sharp lines; files get bigger (a 4.6-minute 320x240 song: 12 MB -> about 54 MB).
+- Sing page, post-production: remove `studio_bright` and add a 4-preset dry-studio Gemini suite — **💎 Studio Bright
+  (Gemini)** (`studio_bright_gemini`), **🔥 Studio Warm & Rich (Gemini)** (`studio_warm_gemini`), **⚡ Modern Tight
+  Pop (Gemini)** (`studio_punch_gemini`), and **🫧 Silky Smooth Highs (Gemini)** (`studio_silky_gemini`) — expanding
+  the mastering preset list to 10 presets backed by four new DSP modules in `recording-soften.mjs`: `clarity` (280 Hz
+  mud cut, 3.6 kHz presence lift, 4.8–15 kHz harmonic exciter, 8.5 kHz shimmer), `warmth` (185 Hz chest body,
+  even-harmonic tube saturation, 2.9 kHz de-harsh), `deharsh` (3.1 kHz glare dip, 220 Hz velvet body, parallel
+  symmetrical waveshaper rounder, 11 kHz silky shelf), and `punch` (NY 10:1 parallel compression + invisible 19/29 ms
+  stereo micro-space), with `post-clarity`, `post-warmth`, `post-deharsh`, `post-punch` sliders, A/B diffs, i18n, and
+  manuals.
 - Sing page, post-production: a seventh one-click preset, **🔆 Studio Bright** (`studio_bright`), for takes that
   record dull. It is Studio Clear & Tight with light de-essing (15%), a +4 dB high shelf, 60% Air, no doubler and a
   brighter reverb. Measured on one real take, 5 kHz and up comes out about as bright as the song's separated
   original vocal (Studio Clear & Tight stays about 3 dB darker there); 3.5–5 kHz is still about 2.5 dB under it.
+- MV picture cards (`極簡_SVG` & `極簡_gemini`):
+  - Add 16 full-canvas architectural/environmental scene worlds (`card_gemini_svg_worlds.py`, `card_gemini_worlds.py`)
+    stylised across modern, ancient, cute, and scifi engines (`amusement`, `observatory`, `lighthouse_cliff`,
+    `shrine_torii`, `conservatory`, `sakura_crossing`, `concert_stage`, `aquarium`, `hotair_sky`, `alley_shops`,
+    `windmill_valley`, `cathedral_hall`, `camp_bonfire`, `metro_platform`, `autumn_gorge`, `rooftop_skyline`).
+  - Expand `classify_scene()` to 36+ granular worlds, map landmarks (`ferris`, `lighthouse`, `torii`, `windmill`, etc.)
+    and all 31 `cardworld` terrains including `peaks` and `reeds`, and distribute repeated/broad scenes inside each MV.
+  - Increase single-MV variety in `cardworld.make_world()` (up to 9 distinct terrains) and `cardstory.plan_premium()`
+    (shorter verse/bridge stay runs), plus rotate `look` re-rolls cleanly via `cycle_variant()`.
 - Sing page, recording post-production overhaul:
   - Fixed spectral noise reduction (`recording-repair.mjs`) skipping leading digital silence/trim padding (`rms < 3e-4`)
     and using 20th–70th percentile median + decision-directed a-priori SNR Wiener gain with 3-bin frequency smoothing
