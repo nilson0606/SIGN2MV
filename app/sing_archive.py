@@ -147,6 +147,60 @@ class RecordingArchive:
         records.sort(key=lambda r: r["created"], reverse=True)
         return {"path": str(self.root), "records": records, "deleted": sorted(deleted)}
 
+    def list_encoded(self, cache: dict[tuple[str, str], tuple[Any, ...]] | None = None) -> tuple[bytes, list[bytes], bytes]:
+        """Return (head_bytes, sorted_record_json_bytes, tail_bytes) with per-record JSON caching."""
+        self.ready()
+        deleted = set(self.deleted())
+        root_str = str(self.root)
+        seen: set[str] = set()
+        entries: list[tuple[float, bytes]] = []
+        for d in self.root.iterdir():
+            if not (d.is_dir() and not d.is_symlink() and ID.match(d.name) and d.name not in deleted):
+                continue
+            rec_id = d.name
+            seen.add(rec_id)
+            try:
+                meta_st = _regular(d / "metadata.json")
+            except ArchiveError:
+                continue
+            meta_key = (meta_st.st_mtime_ns, meta_st.st_size)
+            if cache is not None:
+                cached = cache.get((root_str, rec_id))
+                if cached is not None and cached[0] == meta_key:
+                    _, mix_name, mix_bytes, voice_name, voice_bytes, created, encoded = cached
+                    try:
+                        if _regular(d / mix_name).st_size != mix_bytes:
+                            raise ArchiveError("錄音成品不完整。")
+                        if voice_bytes and _regular(d / voice_name).st_size != voice_bytes:
+                            raise ArchiveError("原始歌聲不完整。")
+                    except ArchiveError:
+                        cache.pop((root_str, rec_id), None)
+                        continue
+                    entries.append((created, encoded))
+                    continue
+            try:
+                meta = self.get(rec_id)
+            except ArchiveError:
+                if cache is not None:
+                    cache.pop((root_str, rec_id), None)
+                continue
+            # Serialize one record at a time so large archives never stall the GIL monolithically.
+            encoded = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if cache is not None:
+                mix_name = f"mix.{ext(meta['mime'])}"
+                voice_bytes = meta.get("rawBytes") or 0
+                voice_name = f"voice.{ext(meta.get('rawMime') or meta['mime'])}" if voice_bytes else ""
+                cache[(root_str, rec_id)] = (meta_key, mix_name, meta["bytes"], voice_name, voice_bytes, meta["created"], encoded)
+            entries.append((meta["created"], encoded))
+        if cache is not None:
+            for k in [k for k in cache if k[0] == root_str and (k[1] not in seen or k[1] in deleted)]:
+                cache.pop(k, None)
+        entries.sort(key=lambda item: item[0], reverse=True)
+        head = f'{{"path":{json.dumps(root_str, ensure_ascii=False)},"records":['.encode("utf-8")
+        items = [encoded for _, encoded in entries]
+        tail = f'],"deleted":{json.dumps(sorted(deleted), ensure_ascii=False, separators=(",", ":"))}}}'.encode("utf-8")
+        return head, items, tail
+
     def import_bundle(self, rec_id: str, bundle: Path) -> dict[str, Any]:
         """bundle = uint32le(len(meta)) + meta JSON + mix bytes + voice bytes."""
         self.ready()

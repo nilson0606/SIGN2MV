@@ -1,6 +1,7 @@
 import {localizedConfirm} from './i18n.mjs';
 import { recordingTuningSuffix } from './recording-tune.mjs';
-import {isPostRecording} from './recording-store.mjs';
+import { isPostRecording } from './recording-store.mjs';
+import { matchesRecordingReference } from './recording-review.mjs';
 import {createMV} from './mv-client.mjs';
 import {createMVLibrary} from './mv-library-client.mjs';
 import { createRecordingAudition } from './recording-audition.mjs';
@@ -42,7 +43,8 @@ async function recordedAnalysis(blob, progress, pitchShift=0) {
   });
 }
 export function createRecordingPost({store,stop,pause,download,onDelete,reference=()=>null,isRecording=()=>false}) {
-  let rows=[],selected=null,busy=false,url=null,statusTarget='post-status',audition=null,previewSources=null;
+  let allRows=[],rows=[],selected=null,busy=false,url=null,statusTarget='post-status',audition=null,previewSources=null;
+  const isScoped=()=>Boolean(reference()&&$('post-filter-current')?.checked);
   const backingRoute=(row,stem)=>`/library/${row.post.reference.cacheId}/${stem}`;
   const mv=createMV({beforePlay:()=>{clearAudio();pause();mvLibrary?.stopPreview();}});
   const mvLibrary=createMVLibrary({beforePlay:()=>{clearAudio();mv.pause();pause();}});
@@ -82,7 +84,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const activeRepair=[['noise','降噪'],['deess','齒音'],['breath','呼吸'],['pitch-correction','音準']].filter(([id])=>Number($('post-'+id).value)>0).map(([id,label])=>`${label} ${$('post-'+id).value}%`);
     $('post-repair-summary').textContent=activeRepair.length?activeRepair.join(' · '):'降噪 · 齒音 · 呼吸聲 · 音準（全部關閉）';
     const activeRescue=rescueOptions.filter(({id})=>$('post-rescue-'+id).checked).map(({tag})=>tag);
-    $('post-rescue-summary').textContent=activeRescue.length?`已勾選 ${activeRescue.length} 項：`+activeRescue.join(' · '):'已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消噴麥）';
+    $('post-rescue-summary').textContent=activeRescue.length?`已勾選 ${activeRescue.length} 項：`+activeRescue.join(' · '):'已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥）';
     $('post-deess-hz-value').textContent=$('post-deess-hz').value+' Hz';$('post-pitch-speed-value').textContent=$('post-pitch-speed').value+' ms';
     $('post-reverb-space-help').textContent=reverbSpacePresets[$('post-reverb-space').value]?.help??'';
     for(const band of ['low','mid','high'])$('post-eq-'+band+'-value').textContent=$('post-eq-'+band).value+' dB';
@@ -135,7 +137,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   }
   function addRegion(value){
     const row=document.createElement('div');row.className='post-region-row';
-    for(const [key,label,min,max,step] of [['start','開始（秒）',0,3600,.01],['end','結束（秒）',0,3600,.01],['volume','人聲音量（%）',0,200,5]]){
+    for(const [key,label,min,max,step] of [['start','開始（秒）',0,3600,.01],['end','結束（秒）',0,3600,.01],['volume','人聲音量（%）',0,300,5]]){
       const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.dataset.field=key;input.min=min;input.max=max;input.step=step;input.value=value[key];field.append(input);row.append(field);
     }
     const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區段';remove.addEventListener('click',()=>{row.remove();updateDirtyHint();});row.append(remove);$('post-regions').append(row);
@@ -209,6 +211,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('selected-recording-voice').disabled=busy||!selected||!(selected.mode==='voice'||editable);
     $('selected-recording-voice').title=selected&&selected.mode!=='voice'&&!editable?'這筆錄音未保留獨立歌聲，無法只聽人聲。':'';
     $('post-recording').disabled=busy;$('score-recording').disabled=busy;
+    if($('post-filter-current'))$('post-filter-current').disabled=busy||!reference();
     $('post-delay').disabled=busy||!editable;$('remix-delay').disabled=busy||!editable;
     $('post-reference-source').disabled=busy||!editable;
     $('post-difficulty').disabled=busy||!editable;
@@ -249,8 +252,36 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     showScore();controls();
   }
   function showScore(){const r=selected?.postResult;$('post-score').textContent=r?`${r.source==='rmvpe-v1'?'音檔重評（RMVPE）':r.source==='decoded-voice-v1'?'音檔重評':'舊版即時資料重評'} · ${r.referenceSource==='current'?'改用已載入基準':'錄音當時基準'} ${(r.reference?.pitchMethod||selected.post?.reference?.pitchMethod||'yin').toUpperCase()} · ${scoringProfile(r.scoring?.difficulty??selected.post?.scoring?.difficulty).label} · 校正 ${r.delayMs} ms · 總分 ${r.score??'—'} · 音準 ${r.pitch} · 進拍 ${r.rhythm} · 完整度 ${r.coverage} · 可計分旋律 ${r.referenceSeconds} 秒${r.baseline ? ` · 同音檔 0 ms 進拍 ${r.baseline.rhythm}` : ''}`:'';}
-  function refresh(value){rows=value.filter(isPostRecording);const old=$('post-recording').value;const options=rows.map(row=>{const o=document.createElement('option');o.value=row.id;o.textContent=`${row.title}${recordingEffectsSuffix(row)}${recordingSofteningSuffix(row)}${recordingTuningSuffix(row)}${recordingDelaySuffix(row)?" "+recordingDelaySuffix(row):""} · ${new Date(row.created).toLocaleString()}`;return o;});$('post-recording').replaceChildren(...options);$('score-recording').replaceChildren(...options.map(o=>o.cloneNode(true)));if(rows.some(r=>r.id===old))$('post-recording').value=old;if(selected?.id===old&&rows.some(r=>r.id===old)){selected=rows.find(r=>r.id===old);$('score-recording').value=old;controls();}else if(!busy)choose();}
-  function select(id,{scroll=true}={}){if(!rows.some(row=>row.id===id))return;$('post-recording').value=id;choose();if(scroll)$('recording-post').scrollIntoView({block:'start'});}
+  function applyFilter({keepSelection=true}={}){
+    const ref=reference(),scoped=isScoped();
+    rows=scoped?allRows.filter(row=>matchesRecordingReference(row,ref)):[...allRows];
+    const scopedCount=ref?allRows.filter(row=>matchesRecordingReference(row,ref)).length:allRows.length;
+    if($('post-filter-label'))$('post-filter-label').textContent=ref?`只顯示目前歌曲音軌（${scopedCount}／${allRows.length} 筆）`:`只顯示目前歌曲音軌（未載入歌曲，顯示全部 ${allRows.length} 筆）`;
+    $('post-delete-all').textContent=scoped?'清除此音軌全部':'清除全部';
+    const old=$('post-recording').value;
+    const options=rows.map(row=>{const o=document.createElement('option');o.value=row.id;o.textContent=`${row.title}${recordingEffectsSuffix(row)}${recordingSofteningSuffix(row)}${recordingTuningSuffix(row)}${recordingDelaySuffix(row)?" "+recordingDelaySuffix(row):""} · ${new Date(row.created).toLocaleString()}`;return o;});
+    const emptyText=scoped?'目前歌曲音軌尚無已保存錄音':'尚無錄音';
+    const makeEmpty=()=>{const o=document.createElement('option');o.value='';o.textContent=emptyText;return o;};
+    $('post-recording').replaceChildren(...(options.length?options:[makeEmpty()]));
+    $('score-recording').replaceChildren(...(options.length?options.map(o=>o.cloneNode(true)):[makeEmpty()]));
+    if(keepSelection&&rows.some(r=>r.id===old)){
+      $('post-recording').value=old;
+      if(selected?.id===old){selected=rows.find(r=>r.id===old);$('score-recording').value=old;controls();return;}
+    }
+    if(!busy)choose();else controls();
+  }
+  function refresh(value){allRows=value.filter(isPostRecording);applyFilter({keepSelection:true});}
+  function select(id,{scroll=true}={}){
+    if(!allRows.some(row=>row.id===id))return;
+    if(!rows.some(row=>row.id===id)&&$('post-filter-current')?.checked){
+      $('post-filter-current').checked=false;
+      applyFilter({keepSelection:false});
+      window.dispatchEvent(new Event('recording-post-scope-changed'));
+    }
+    if(!rows.some(row=>row.id===id))return;
+    $('post-recording').value=id;choose();if(scroll)$('recording-post').scrollIntoView({block:'start'});
+  }
+  function referenceChanged(){if(!busy)applyFilter({keepSelection:true});else controls();}
   async function run(action,target='post-status'){if(busy||!selected)return;statusTarget=target;busy=true;controls();try{const row=selected;await stop();pause();if(row)await action(row);}catch(error){status(error.message);}finally{busy=false;controls();statusTarget='post-status';}}
   $('selected-recording-preview').addEventListener('click',()=>run(async row=>{
     clearAudio();url=URL.createObjectURL(await store.blob(row));
@@ -300,8 +331,11 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     if(busy||!rows.length)return;
     const receipt=$('post-clear-result'),report=text=>{receipt.hidden=false;receipt.textContent=text;};
     if(isRecording()){report('請先結束錄音，再清除後處理清單。');return;}
-    const targets=[...rows];
-    if(!localizedConfirm(`清除錄音後處理清單的全部 ${targets.length} 筆？包含所有歌曲的已保存錄音與後製成品，以及各筆附帶的人聲和後處理資料。\n待確認錄音、分段素材及歌曲庫保留。此操作無法復原。`))return;
+    const targets=[...rows],scoped=isScoped();
+    const prompt=scoped
+      ?`清除目前歌曲音軌的全部 ${targets.length} 筆？只會刪除這首歌／目前 Key 的已保存錄音與後製成品，其他歌曲與其他 Key 的錄音保留。\n待確認錄音、分段素材及歌曲庫保留。此操作無法復原。`
+      :`清除錄音後處理清單的全部 ${targets.length} 筆？包含所有歌曲的已保存錄音與後製成品，以及各筆附帶的人聲和後處理資料。\n待確認錄音、分段素材及歌曲庫保留。此操作無法復原。`;
+    if(!localizedConfirm(prompt))return;
     run(async()=>{
       clearAudio();let deleted=0;const errors=[];
       report(`正在清除：0／${targets.length} 筆…`);
@@ -309,10 +343,11 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
         try{await store.delete(row.id);deleted++;}catch(error){errors.push(error.message);}
         report(`正在清除：${deleted+errors.length}／${targets.length} 筆，已刪除 ${deleted} 筆${errors.length?`，失敗 ${errors.length} 筆`:''}…`);
       }
-      try{await onDelete();choose();report(`已刪除 ${deleted} 筆；後處理清單剩餘 ${rows.length} 筆。${errors.length?`${errors.length} 筆未刪除，可重試：${errors[0]}`:'待確認錄音與分段素材保留。'}`);}
+      try{await onDelete();choose();report(`已刪除 ${deleted} 筆；${scoped?'目前音軌清單':'後處理清單'}剩餘 ${rows.length} 筆。${errors.length?`${errors.length} 筆未刪除，可重試：${errors[0]}`:'待確認錄音與分段素材保留。'}`);}
       catch(error){report(`已刪除 ${deleted} 筆；清單更新失敗，請重新整理確認：${error.message}`);}
     });
   });
+  $('post-filter-current')?.addEventListener('change',()=>{applyFilter({keepSelection:true});window.dispatchEvent(new Event('recording-post-scope-changed'));});
   $('post-audio').addEventListener('play',()=>{audition?.stop();pause();});
   $('post-recording').addEventListener('change',choose);
   $('score-recording').addEventListener('change',()=>{$('post-recording').value=$('score-recording').value;choose();});
@@ -460,6 +495,11 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   }));
   audition=createRecordingAudition({run,getPosition:originalPlayhead,beforePlay:()=>{$('post-audio').pause();pause();},
     defaults:row=>({delayMs:Number.isFinite(row?.appliedDelayMs)?row.appliedDelayMs:Number.isFinite(row?.recordingDelayMs)?row.recordingDelayMs:Number($('offset').value)||0,softening:'off',volume:recordingVolume(),effects:vocalEffects(defaultRecordingEffects())}),
+    initialB:(row,settings)=>{
+      if(!row||row.vocalEffects||(row.vocalSoftening?.strength||'off')!=='off')return settings;
+      const preset=studioMasterPresets.intimate_clean;
+      return {...settings,softening:preset.softening??'off',effects:vocalEffects(preset.effects)};
+    },
     onEditor:name=>{const panel=$('post-ab-editor'),label=name.toUpperCase();panel.dataset.slot=name;panel.className='audition-slot-'+name;$('post-ab-editor-heading').textContent=`正在調整 ${label} 組`;$('post-audition-quick').textContent=`片段試聽目前 ${label} 設定`;$('post-remix').textContent=`重新合成 ${label}（音量／延時／音色／剪輯）`;},
     read:()=>{const delayMs=Number($('remix-delay').value);delaySeconds(delayMs);return {delayMs,softening:$('post-softening').value,volume:recordingVolume({voice:Number($('post-voice-level').value),backing:Number($('post-backing-level').value)}),effects:readEffects()};},
     apply:s=>{$('post-softening').value=s.softening;setEffects(s.effects);$('remix-delay').value=s.delayMs;$('post-delay').value=s.delayMs;$('post-voice-level').value=s.volume.voice;$('post-backing-level').value=s.volume.backing;volumeLabels();},
@@ -476,5 +516,5 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     }
   });
   window.addEventListener('pagehide',clearAudio);
-  return {refresh,select,controls,clearAudio};
+  return {refresh,select,controls,clearAudio,referenceChanged};
 }

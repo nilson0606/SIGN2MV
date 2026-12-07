@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import webbrowser
 from pathlib import Path
+from urllib.parse import quote
 
 from .paths import Paths
 
@@ -71,3 +72,22 @@ def open_app_window(paths: Paths, url: str) -> None:
         except OSError:
             pass
     webbrowser.open(url)
+
+
+def open_mic_permissions(paths: Paths, origin: str) -> bool:
+    """Open Edge's official site-permissions UI for `origin` using SIGN2MV's isolated browser profile."""
+    if os.name != "nt" or os.environ.get("SIGN2MV_NO_BROWSER"):
+        return False
+    edge = find_edge()
+    if not edge:
+        return False
+    profile = paths.browser_profile
+    profile.mkdir(parents=True, exist_ok=True)
+    target = f"edge://settings/content/siteDetails?site={quote(origin, safe='')}"
+    args = [edge, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", target,
+            *window_flags(paths)]
+    try:
+        subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False

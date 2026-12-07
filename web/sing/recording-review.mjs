@@ -7,6 +7,12 @@ export function recordingReviewKey(ref){
   return ref.videoId?JSON.stringify(['video',ref.videoId,ref.pitchShift??0]):null;
 }
 const songKey=row=>recordingReviewKey(row?.post?.reference);
+export function matchesRecordingReference(row,ref){
+  if(!ref)return true;
+  if(!row)return false;
+  if(row.post?.reference)return recordingReviewKey(row.post.reference)===recordingReviewKey(ref);
+  return !!row.videoId&&row.videoId===ref.videoId&&!(ref.pitchShift||0);
+}
 
 // Pending whole-song takes stay durable, but are not offered to post-processing.
 export function createRecordingReview({store,pause,loadStem,onChanged,isRecording,download=()=>{},reference=()=>null}) {

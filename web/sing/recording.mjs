@@ -6,14 +6,14 @@ import {remixRecording,wavBlob,delaySeconds,recordingDelaySuffix} from './record
 import { createRecordingPost } from './recording-post.mjs';
 import { createRecordingMix, mixSettings } from './recording-mix.mjs';
 import { RecordingStore, isPostRecording, recordingLock } from './recording-store.mjs';
-import {createRecordingReview} from './recording-review.mjs';
+import {createRecordingReview, matchesRecordingReference, recordingReviewKey} from './recording-review.mjs';
 import { createPCMRecorders } from './recording-pcm.mjs';
 import { recordingSceneDefaultsVersion } from './recording-scenes.mjs';
 const $ = id => document.getElementById(id);
 export function createSingerRecorder(options) {
   const store = new RecordingStore({status:text=>{$('recording-storage-status').textContent=text;}});
   try { const saved = localStorage.getItem('karaoke.recording-mode.v1'); if (['voice','mix','off'].includes(saved)) $('recording-mode').value = saved; } catch {}
-  let active = null, operation = 0, stopping = Promise.resolve(), previewURL = null;
+  let active = null, operation = 0, stopping = Promise.resolve(), previewURL = null, cachedAll = null, lastScopeKey = null;
   // [SIGN2MV] while a take is being finished and saved, leaving the page asks first
   let saving = 0;
   window.addEventListener('beforeunload', event => { if (saving > 0) { event.preventDefault(); event.returnValue = ''; } });
@@ -50,15 +50,16 @@ export function createSingerRecorder(options) {
     const audio = $('recording-audio'); audio.pause(); audio.removeAttribute('src'); audio.load(); audio.hidden = true;
     if (previewURL) URL.revokeObjectURL(previewURL); previewURL = null;
   }
-  async function render(savedId = null) {
-    const all=await store.list(),rows=all.filter(isPostRecording), list = $('recording-list'); list.replaceChildren(); review.refresh(all,savedId);post.refresh(rows);
-    options.onInventoryChanged?.(all);
-    if(savedId && rows.some(row=>row.id===savedId&&row.complete)){
-      post.select(savedId,{scroll:false});
-      $('post-status').textContent='已選取最新錄音，可試聽、下載或後處理。';
-    }
-    if (!rows.length) { const li = document.createElement('li'); li.textContent = '尚無演唱錄音。'; list.append(li); }
-    for (const row of rows) {
+  function scopeKey() {
+    const ref = options.reference?.(), scoped = Boolean(ref && $('post-filter-current')?.checked);
+    return `${scoped ? '1' : '0'}:${scoped ? (recordingReviewKey(ref) || ref?.videoId || '') : ''}`;
+  }
+  function renderList(all) {
+    const rows = all.filter(isPostRecording), ref = options.reference?.(), scoped = Boolean(ref && $('post-filter-current')?.checked), listRows = scoped ? rows.filter(r => matchesRecordingReference(r, ref)) : rows, list = $('recording-list');
+    lastScopeKey = scopeKey();
+    list.replaceChildren();
+    if (!listRows.length) { const li = document.createElement('li'); li.textContent = scoped ? '目前歌曲音軌尚無演唱錄音。' : '尚無演唱錄音。'; list.append(li); }
+    for (const row of listRows) {
       const li = document.createElement('li'), label = document.createElement('strong'), info = document.createElement('small'), buttons = document.createElement('div');
       label.dataset.i18nUser=''; label.textContent = row.title + recordingEffectsSuffix(row)+recordingSofteningSuffix(row)+recordingTuningSuffix(row) + (recordingDelaySuffix(row) ? ' '+recordingDelaySuffix(row) : '');
       info.textContent = `${new Date(row.created).toLocaleString()} · ${row.mode === 'mix' ? (row.stems?.includes('backing') ? '歌唱者＋配樂／和音' : '歌唱者＋配樂（無獨立和音）') : '歌唱者'}${row.balance ? (row.balance.manual ? ' · 手動＋自動' : ' · 自動平衡') : ''} · ${row._archiveRoot?'歌曲庫錄音目錄':'瀏覽器待搬存'} · ${Math.round(row.seconds)} 秒${Number.isFinite(row.appliedDelayMs)?' · 歌聲校正 '+row.appliedDelayMs+' ms':''}${row.complete ? '' : ' · 未正常結束，保留已儲存片段'}`;
@@ -73,6 +74,16 @@ export function createSingerRecorder(options) {
         button.addEventListener('click', async () => { button.disabled = true; try { await action(); } catch (error) { status(error.message); } finally { button.disabled = false; } }); buttons.append(button);
       }
       li.append(label, info, buttons); list.append(li);
+    }
+  }
+  async function render(savedId = null) {
+    const all=await store.list(),rows=all.filter(isPostRecording);
+    cachedAll=all;
+    review.refresh(all,savedId);post.refresh(rows);renderList(all);
+    options.onInventoryChanged?.(all);
+    if(savedId && rows.some(row=>row.id===savedId&&row.complete)){
+      post.select(savedId,{scroll:false});
+      $('post-status').textContent='已選取最新錄音，可試聽、下載或後處理。';
     }
   }
   function download(blob, meta) {
@@ -272,11 +283,19 @@ export function createSingerRecorder(options) {
     }
   }, 100);
   window.addEventListener('recording-post-saved',()=>render().catch(error=>status(error.message)));
+  window.addEventListener('recording-post-scope-changed',()=>{if(cachedAll!==null)renderList(cachedAll);else render().catch(error=>status(error.message));});
   $('recording-delete-all').addEventListener('click',async()=>{
     if(active){status('請先停止收音，再刪除全部錄音。');return;}
-    if(!localizedConfirm('刪除此清單中的整首錄音、已保存成品及其後處理資料？待確認錄音、分段素材、歌曲基準與分離音軌保留。此操作無法復原。'))return;
+    const ref=options.reference?.(),scoped=Boolean(ref&&$('post-filter-current')?.checked);
+    const all=(await store.list()).filter(isPostRecording);
+    const rows=scoped?all.filter(r=>matchesRecordingReference(r,ref)):all;
+    if(!rows.length){status(scoped?'目前歌曲音軌沒有可刪除的錄音。':'沒有可刪除的錄音。');return;}
+    const confirmMsg=scoped
+      ?`刪除此歌曲音軌清單中的 ${rows.length} 筆錄音與後處理資料？其他歌曲與其他 Key 的錄音保留。待確認錄音、分段素材、歌曲基準與分離音軌保留。此操作無法復原。`
+      :'刪除此清單中的整首錄音、已保存成品及其後處理資料？待確認錄音、分段素材、歌曲基準與分離音軌保留。此操作無法復原。';
+    if(!localizedConfirm(confirmMsg))return;
     const button=$('recording-delete-all');button.disabled=true;
-    try{await stop();options.pausePlayer();clearPreview();post.clearAudio();const rows=(await store.list()).filter(isPostRecording);let deleted=0;for(const row of rows){await store.delete(row.id);status(`正在清除後處理錄音：${++deleted}／${rows.length} 筆…`);}await render();status(`已刪除 ${rows.length} 筆錄音及其後處理資料；待確認錄音與分段素材保留。`);}catch(error){status('未全部刪除：'+error.message);}finally{button.disabled=false;}
+    try{await stop();options.pausePlayer();clearPreview();post.clearAudio();let deleted=0;for(const row of rows){await store.delete(row.id);status(`正在清除後處理錄音：${++deleted}／${rows.length} 筆…`);}await render();status(`已刪除 ${rows.length} 筆錄音及其後處理資料；待確認錄音與分段素材保留。`);}catch(error){status('未全部刪除：'+error.message);}finally{button.disabled=false;}
   });
   $('recording-refresh').addEventListener('click',()=>render().catch(error=>status(error.message)));
   $('recording-mode').addEventListener('change',()=>{ controls(); try { localStorage.setItem('karaoke.recording-mode.v1',$('recording-mode').value); } catch {} status($('recording-mode').value === 'off' ? '不保存錄音；「從頭開始唱且評分」只評分不錄音。' : '按「從頭開始唱且評分」後自動錄製；停止收音、結算或播完時保存。'); });
@@ -299,5 +318,5 @@ export function createSingerRecorder(options) {
         return null;
       }};
   }
-  return { prepare, stop, playerState, clearPreview, sample, live, referenceChanged(){post.controls();review.referenceChanged();}, store, refresh:render, balanceSettings, setBalanceSettings };
+  return { prepare, stop, playerState, clearPreview, sample, live, referenceChanged(){post.referenceChanged();review.referenceChanged();if(cachedAll!==null&&scopeKey()!==lastScopeKey)renderList(cachedAll);}, store, refresh:render, balanceSettings, setBalanceSettings };
 }

@@ -80,13 +80,25 @@ export const studioMasterPresets={
     },
     softening:'off',
   },
+  intimate_clean:{
+    label:'🎧 貼近清唱自然（預設）',
+    help:'保留最大自然動態與原音色，只做 80 Hz 低切、輕微清理底噪與短尾錄音室空間，不加多餘修飾。',
+    effects:{
+      hpfHz:80,cleanup:{noise:30,deess:25,deessHz:6000,breath:15},
+      pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
+      eq:{low:1,mid:0,high:1},air:20,compression:'light',doubler:0,ducking:0,
+      reverb:10,reverbOptions:{space:'studio',decay:.4,preDelayMs:8},reverbTone:{brightness:-5,width:65},
+      echo:echo(),normalize:true,
+    },
+    softening:'off',
+  },
   studio_pop:{
     label:'✨ 錄音室清晰流行（推薦）',
-    help:'90 Hz 低切＋有效去噪與齒音＋中度穩態壓縮＋高頻空氣感＋伴奏微讓位＋板式殘響與響度標準化，一鍵最有感。',
+    help:'90 Hz 低切＋有效去噪與齒音＋中度穩態壓縮＋高頻空氣感＋板式殘響與響度標準化，一鍵最有感。',
     effects:{
       hpfHz:90,cleanup:{noise:35,deess:35,deessHz:6000,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:1,mid:2,high:2},air:40,compression:'medium',doubler:15,ducking:35,
+      eq:{low:1,mid:2,high:2},air:40,compression:'medium',doubler:15,ducking:0,
       reverb:18,reverbOptions:{space:'plate',decay:1.2,preDelayMs:18},reverbTone:{brightness:10,width:95},
       echo:echo(8,320,2,35,false),normalize:true,
     },
@@ -94,11 +106,11 @@ export const studioMasterPresets={
   },
   studio_pop_dry:{
     label:'🎙️ 錄音室清晰乾爽（低殘響／微回聲）',
-    help:'沿用「錄音室清晰流行」的人聲清理、低切、空氣感、中度壓縮、伴奏讓位與響度標準化，但把殘響收斂至 9%／0.7 秒、回聲降至 3%（1 次），聽起來更貼耳乾爽。',
+    help:'沿用「錄音室清晰流行」的人聲清理、低切、空氣感、中度壓縮與響度標準化，但把殘響收斂至 9%／0.7 秒、回聲降至 3%（1 次），聽起來更貼耳乾爽。',
     effects:{
       hpfHz:90,cleanup:{noise:35,deess:35,deessHz:6000,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:1,mid:2,high:2},air:40,compression:'medium',doubler:10,ducking:35,
+      eq:{low:1,mid:2,high:2},air:40,compression:'medium',doubler:10,ducking:0,
       reverb:9,reverbOptions:{space:'plate',decay:.7,preDelayMs:14},reverbTone:{brightness:6,width:85},
       echo:echo(3,300,1,30,false),normalize:true,
     },
@@ -106,11 +118,11 @@ export const studioMasterPresets={
   },
   studio_bright_gemini:{
     label:'💎 錄音室清亮（Gemini · 消悶通透＋高頻激勵）',
-    help:'110 Hz 低切＋280 Hz 消悶去桶音＋3.6 kHz 臨場咬字提亮＋高頻專屬諧波激勵（清亮 80%）＋7.5 kHz 分頻齒音保護＋50% 空氣感＋短板式亮澤殘響與伴奏讓位，明顯打開悶音、通透不刺耳。',
+    help:'110 Hz 低切＋280 Hz 消悶去桶音＋3.6 kHz 臨場咬字提亮＋高頻專屬諧波激勵（清亮 80%）＋7.5 kHz 分頻齒音保護＋50% 空氣感＋短板式亮澤殘響，明顯打開悶音、通透不刺耳。',
     effects:{
       hpfHz:110,cleanup:{noise:40,deess:25,deessHz:7500,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:-1,mid:2,high:4},clarity:80,air:50,compression:'medium',doubler:0,ducking:40,
+      eq:{low:-1,mid:2,high:4},clarity:80,air:50,compression:'medium',doubler:0,ducking:0,
       reverb:10,reverbOptions:{space:'plate',decay:.8,preDelayMs:18},reverbTone:{brightness:25,width:90},
       echo:echo(4,300,1,30,false),normalize:true,
     },
@@ -122,7 +134,7 @@ export const studioMasterPresets={
     effects:{
       hpfHz:85,cleanup:{noise:35,deess:30,deessHz:6500,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:1,mid:1,high:0},warmth:80,air:20,compression:'medium',doubler:0,ducking:35,
+      eq:{low:1,mid:1,high:0},warmth:80,air:20,compression:'medium',doubler:0,ducking:0,
       reverb:5,reverbOptions:{space:'studio',decay:.4,preDelayMs:8},reverbTone:{brightness:-10,width:75},
       echo:echo(),normalize:true,
     },
@@ -130,11 +142,11 @@ export const studioMasterPresets={
   },
   studio_punch_gemini:{
     label:'⚡ 現代貼耳流行（Gemini · 平行壓縮＋隱形微立體）',
-    help:'100 Hz 低切＋NY 平行重壓提細節＋19／29 ms 隱形微立體寬度（貼耳 75%）＋輕度清亮 35%＋伴奏讓位 45%＋極短 6% 房間反射、零回聲，小聲氣音與轉音清楚浮在最前排。',
+    help:'100 Hz 低切＋NY 平行重壓提細節＋19／29 ms 隱形微立體寬度（貼耳 75%）＋輕度清亮 35%＋極短 6% 房間反射、零回聲，小聲氣音與轉音清楚浮在最前排。',
     effects:{
       hpfHz:100,cleanup:{noise:35,deess:30,deessHz:7000,breath:20},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:0,mid:2,high:2},clarity:35,punch:75,air:35,compression:'light',doubler:0,ducking:45,
+      eq:{low:0,mid:2,high:2},clarity:35,punch:75,air:35,compression:'light',doubler:0,ducking:0,
       reverb:6,reverbOptions:{space:'room',decay:.45,preDelayMs:12},reverbTone:{brightness:10,width:85},
       echo:echo(),normalize:true,
     },
@@ -146,7 +158,7 @@ export const studioMasterPresets={
     effects:{
       hpfHz:95,cleanup:{noise:35,deess:40,deessHz:7250,breath:25},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:1,mid:-1,high:1},warmth:25,deharsh:80,air:40,compression:'light',doubler:0,ducking:35,
+      eq:{low:1,mid:-1,high:1},warmth:25,deharsh:80,air:40,compression:'light',doubler:0,ducking:0,
       reverb:5,reverbOptions:{space:'room',decay:.45,preDelayMs:10},reverbTone:{brightness:-5,width:65},
       echo:echo(),normalize:true,
     },
@@ -154,11 +166,11 @@ export const studioMasterPresets={
   },
   warm_ballad:{
     label:'🌙 溫暖抒情大廳',
-    help:'80 Hz 低切＋低頻微增厚＋輕度溫潤壓縮＋250 Hz 潔淨大廳長尾＋左右細微回聲＋伴奏讓位，適合慢歌翻唱。',
+    help:'80 Hz 低切＋低頻微增厚＋輕度溫潤壓縮＋250 Hz 潔淨大廳長尾＋左右細微回聲，適合慢歌翻唱。',
     effects:{
       hpfHz:80,cleanup:{noise:35,deess:30,deessHz:6000,breath:20},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:2,mid:1,high:0},air:25,compression:'light',doubler:10,ducking:40,
+      eq:{low:2,mid:1,high:0},air:25,compression:'light',doubler:10,ducking:0,
       reverb:24,reverbOptions:{space:'hall',decay:2.0,preDelayMs:28},reverbTone:{brightness:-8,width:100},
       echo:echo(10,360,2,35,true),normalize:true,
     },
@@ -166,25 +178,13 @@ export const studioMasterPresets={
   },
   wide_chorus:{
     label:'🎤 副歌寬廣立體',
-    help:'100 Hz 低切＋強穩壓縮＋雙軌立體加厚＋高空氣感＋伴奏讓位，副歌與高音段落特別飽滿開闊。',
+    help:'100 Hz 低切＋強穩壓縮＋雙軌立體加厚＋高空氣感，副歌與高音段落特別飽滿開闊。',
     effects:{
       hpfHz:100,cleanup:{noise:35,deess:40,deessHz:6000,breath:30},
       pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:0,mid:3,high:2},air:45,compression:'strong',doubler:40,ducking:45,
+      eq:{low:0,mid:3,high:2},air:45,compression:'strong',doubler:40,ducking:0,
       reverb:22,reverbOptions:{space:'hall',decay:2.2,preDelayMs:30},reverbTone:{brightness:5,width:100},
       echo:echo(12,350,3,35,true),normalize:true,
-    },
-    softening:'off',
-  },
-  intimate_clean:{
-    label:'🎧 貼近清唱自然',
-    help:'保留最大自然動態與原音色，只做 80 Hz 低切、輕微清理底噪與短尾錄音室空間，不加多餘修飾。',
-    effects:{
-      hpfHz:80,cleanup:{noise:30,deess:25,deessHz:6000,breath:15},
-      pitchCorrection:{amount:0,target:'chromatic',speedMs:120,preserveVibrato:true},
-      eq:{low:1,mid:0,high:1},air:20,compression:'light',doubler:0,ducking:20,
-      reverb:10,reverbOptions:{space:'studio',decay:.4,preDelayMs:8},reverbTone:{brightness:-5,width:65},
-      echo:echo(),normalize:true,
     },
     softening:'off',
   },

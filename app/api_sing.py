@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import stems as stems_mod
@@ -42,7 +42,8 @@ FEATURES = ['local-media', 'local-audio', 'library', 'stem-preview', 'library-lo
             'rebuild-song', 'lead-vocals', 'separation-models', 'score-masks', 'pitch-methods',
             'residual-separation', 'mel-roformer', 'recording-mp3', 'recording-library', 'recording-raw-mime',
             'recording-patch',
-            'playback-trace', 'native-microphone', 'native-speaker-output', 'song-key-versions']
+            'playback-trace', 'native-microphone', 'native-speaker-output', 'song-key-versions',
+            'open-mic-permissions']
 SEP_MODELS = {"demucs": "demucs", "bs-roformer": "bs_roformer", "mel-roformer": "mel_roformer"}
 CACHE_RE = re.compile(r"^(local_[a-f0-9]{64})_(0|15|30|60)(_lead)?(?:_(bs-roformer|mel-roformer))?(_rmvpe)?(_residual)?_v1"
                       r"(?:_key_([mp])([1-9]|1[0-2])(_[tf])?)?$")
@@ -699,10 +700,14 @@ def router(ctx: Context) -> APIRouter:
     from .sing_archive import RecordingArchive, ArchiveError, export_mp3
     archive_lock = threading.Lock()
     mp3_lock = threading.Lock()
+    list_cache: dict[tuple[str, str], tuple[Any, ...]] = {}
 
     def locked(fn, *args):
         with archive_lock:
             return fn(*args)
+
+    def invalidate_cache(arc: RecordingArchive, rec_id: str) -> None:
+        list_cache.pop((str(arc.root), rec_id), None)
 
     def archive() -> RecordingArchive:
         return RecordingArchive(library_root() / "recordings")
@@ -713,19 +718,33 @@ def router(ctx: Context) -> APIRouter:
             raise ArchiveError("歌曲庫位置已變更，請重新整理錄音清單。")
 
     @r.get("/sr/recordings")
-    def rec_list(request: Request):
+    async def rec_list(request: Request):
         if not auth(request):
             return json_err(403, "Session token required")
         try:
             arc = archive()
             check_root(request, arc)
-            with archive_lock:
-                listing = arc.list()
-            # [SIGN2MV] serialise here, in the worker thread. Returned as a dict, FastAPI would encode
-            # this (about 1 MB with the saved RMVPE analyses) on the event loop for ~120 ms, which
-            # holds up the native-capture stream; the page's reserve is 120 ms.
-            return Response(json.dumps(listing, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
-                            media_type="application/json")
+
+            def build() -> tuple[bytes, list[bytes], bytes]:
+                with archive_lock:
+                    return arc.list_encoded(list_cache)
+
+            head, items, tail = await run_in_threadpool(build)
+
+            async def stream_listing():
+                buf = bytearray(head)
+                for idx, item in enumerate(items):
+                    if idx:
+                        buf.extend(b",")
+                    buf.extend(item)
+                    if len(buf) >= 262144:
+                        yield bytes(buf)
+                        buf.clear()
+                buf.extend(tail)
+                if buf:
+                    yield bytes(buf)
+
+            return StreamingResponse(stream_listing(), media_type="application/json")
         except ArchiveError as exc:
             return json_err(400, str(exc))
 
@@ -789,10 +808,18 @@ def router(ctx: Context) -> APIRouter:
             arc = archive()
             check_root(request, arc)
             if request.method == "DELETE":
-                await run_in_threadpool(locked, arc.delete, rec_id)
+                def delete_one() -> None:
+                    with archive_lock:
+                        invalidate_cache(arc, rec_id)
+                        arc.delete(rec_id)
+                await run_in_threadpool(delete_one)
                 return {"deleted": True}
             tmp = await body_to_file(request, 2 * MAX_AUDIO + MAX_META + 4)
-            return await run_in_threadpool(locked, arc.import_bundle, rec_id, tmp)
+            def import_one() -> dict[str, Any]:
+                with archive_lock:
+                    invalidate_cache(arc, rec_id)
+                    return arc.import_bundle(rec_id, tmp)
+            return await run_in_threadpool(import_one)
         except ArchiveError as exc:
             return json_err(400, str(exc))
         finally:
@@ -813,7 +840,11 @@ def router(ctx: Context) -> APIRouter:
                 body = await request.body()
                 if len(body) > MAX_META:
                     raise ArchiveError("錄音資料太大。")
-                return await run_in_threadpool(locked, arc.update, rec_id, json.loads(body.decode("utf-8")))
+                def update_meta() -> dict[str, Any]:
+                    with archive_lock:
+                        invalidate_cache(arc, rec_id)
+                        return arc.update(rec_id, json.loads(body.decode("utf-8")))
+                return await run_in_threadpool(update_meta)
             if request.method == "POST" and asset == "patch":
                 body = await request.body()
                 if len(body) > MAX_META:
@@ -821,6 +852,7 @@ def router(ctx: Context) -> APIRouter:
 
                 def patch() -> bytes:   # parse, merge and encode in the worker thread, not on the event loop
                     with archive_lock:
+                        invalidate_cache(arc, rec_id)
                         stored = arc.patch(rec_id, json.loads(body.decode("utf-8")))
                     return json.dumps(stored, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 return Response(await run_in_threadpool(patch), media_type="application/json")
@@ -908,6 +940,18 @@ def router(ctx: Context) -> APIRouter:
         data = await read_json_body(request)
         # monitor() waits up to 5 s for the audio device; keep the event loop (and the PCM stream) running
         return await run_in_threadpool(native.monitor, data)
+
+    @r.post("/sr/microphone/permissions")
+    def mic_open_permissions(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        host = request.url.hostname or "127.0.0.1"
+        if host not in ("127.0.0.1", "localhost"):
+            return json_err(400, "Invalid origin")
+        port = request.url.port
+        origin = f"{request.url.scheme}://{host}:{port}" if port else f"{request.url.scheme}://{host}"
+        from .browser import open_mic_permissions
+        return {"opened": open_mic_permissions(ctx.paths, origin), "origin": origin}
 
     # ------------------------------------------------------------ diagnostics
     from .sing_diagnostics import DiagnosticsStore

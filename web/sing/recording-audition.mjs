@@ -25,7 +25,7 @@ export function settingDifferences(a,b,{includeBacking=true}={}){
   add('響度標準化',x.normalize??false,y.normalize??false,v=>v?'開啟':'關閉');
   for(const [key,label,fallback,suffix] of [['noise','降噪強度',0,'%'],['deess','齒音抑制',0,'%'],['deessHz','齒音偵測頻率',6000,' Hz'],['breath','呼吸聲降低',0,'%']])add(label,x.cleanup?.[key]??fallback,y.cleanup?.[key]??fallback,unit(suffix));
   const toggle=v=>v?'開啟':'關閉';
-  for(const [key,label] of [['harshHighs','高音刺耳緊繃自動消刺'],['loudPeaks','高音爆大聲自動壓穩'],['weakNotes','小聲句尾／氣虛自動補亮'],['muddyBoxy','鼻音／胸悶混濁自動消悶'],['plosives','低頻噴麥／噗噗聲自動消除']])add(label,x.rescue?.[key]??false,y.rescue?.[key]??false,toggle);
+  for(const [key,label] of [['harshHighs','高音刺耳緊繃自動消刺'],['loudPeaks','高音爆大聲自動壓穩'],['weakNotes','小聲句尾／氣虛自動補亮'],['muddyBoxy','鼻音／胸悶混濁自動消悶'],['plosives','低頻噴麥／噗噗聲自動消除'],['hfPlosives','高頻噴麥／氣爆聲自動消除']])add(label,x.rescue?.[key]??false,y.rescue?.[key]??false,toggle);
   const p=x.pitchCorrection??{},q=y.pitchCorrection??{};
   add('音準修正強度',p.amount??0,q.amount??0,unit('%'));
   add('音準修正目標',p.target??'chromatic',q.target??'chromatic',v=>v==='reference'?'原唱基準（保留八度）':'最近半音');
@@ -94,7 +94,7 @@ export function comparisonLevels(buffers,matched=true){
   const audible=loudness.filter(x=>x>1e-6),target=audible.length?Math.min(...audible):0;
   return loudness.map(x=>x>1e-6&&target?Math.min(1,target/x):1);
 }
-export function createRecordingAudition({read,defaults,apply,render,run,beforePlay,onEditor=()=>{},getPosition=()=>0}){
+export function createRecordingAudition({read,defaults,apply,render,run,beforePlay,onEditor=()=>{},getPosition=()=>0,initialB=(_,settings)=>settings}){
   let row=null,slots={},defaultSlots={},cache={},editor='b',busy=false,active=null,timer=null,generation=0,loading=null,url=null;
   const player=new Audio();player.loop=true;
   const say=text=>$('status').textContent=text;
@@ -130,9 +130,12 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
     invalidate();row=value;
     if(continuing){apply(structuredClone(slots[editor]));showTab(editor);say('已另存成品，A／B 設定與比較片段保留；還原會回到系統預設。');controls();return;}
     const settings=value?read():null,base=value?defaults(value):null;
-    slots=value?{a:structuredClone(settings),b:structuredClone(settings)}:{};
+    const slotB=value?structuredClone(initialB(value,settings)):null;
+    const presetApplied=!!(value&&JSON.stringify(slotB)!==JSON.stringify(settings));
+    slots=value?{a:structuredClone(settings),b:slotB}:{};
     defaultSlots=value?{a:structuredClone(base),b:structuredClone(base)}:{};
-    for(const name of ['a','b'])describe(name);showTab('b');$('start').value=0;$('end').value=Math.min(10,value?.sourceSeconds??value?.seconds??10).toFixed(2);$('mode').value=value?.mode==='voice'?'voice':'mix';say(value?'A、B 已帶入相同的錄音設定，可各自調整後比較。預設調整 B；還原按鈕回到系統預設。':'選取錄音後即可比較。');controls();
+    if(presetApplied)apply(structuredClone(slots.b));
+    for(const name of ['a','b'])describe(name);showTab('b');$('start').value=0;$('end').value=Math.min(10,value?.sourceSeconds??value?.seconds??10).toFixed(2);$('mode').value=value?.mode==='voice'?'voice':'mix';say(value?(presetApplied?'A 為原始錄音、B 已預設套用「🎧 貼近清唱自然」，可直接按 A／B 比較；滿意後按「重新合成」另存。':'A、B 已帶入相同的錄音設定，可各自調整後比較。預設調整 B；還原按鈕回到系統預設。'):'選取錄音後即可比較。');controls();
   }
   function restoreEditor(){
     if(busy||!defaultSlots[editor])return;

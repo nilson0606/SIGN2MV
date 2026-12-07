@@ -124,14 +124,61 @@ window.addEventListener('load',()=>{
 const micNote=document.createElement('div');
 micNote.id='sign2mv-mic-note';micNote.className='sign2mv-note';micNote.hidden=true;micNote.setAttribute('role','alert');
 document.body.prepend(micNote);
-function showMicNote(text,kind){micNote.textContent=text;micNote.dataset.kind=kind;micNote.hidden=!text;}
+function showMicNote(text,kind,actions=[]){
+  micNote.replaceChildren();micNote.dataset.kind=kind||'';micNote.hidden=!text;
+  if(!text)return;
+  const msg=document.createElement('span');msg.className='sign2mv-note-text';msg.textContent=text;
+  micNote.append(msg);
+  if(actions.length){
+    const row=document.createElement('div');row.className='sign2mv-note-actions';
+    for(const {label,secondary,onClick} of actions){
+      const b=document.createElement('button');b.type='button';if(secondary)b.className='secondary';
+      b.textContent=label;b.addEventListener('click',()=>void onClick(b));row.append(b);
+    }
+    micNote.append(row);
+  }
+}
+function switchToNativeMic(){
+  const mode=$('capture-mode');if(!mode)return;
+  mode.value='native';mode.dispatchEvent(new Event('change'));showMicNote('','');
+}
+async function openBrowserMicSettings(btn){
+  if(btn)btn.disabled=true;
+  try{
+    const r=await fetch('/sr/microphone/permissions',{method:'POST',headers:{'X-Karaoke-Token':await token()},cache:'no-store'});
+    const data=await r.json().catch(()=>({}));
+    if(r.ok&&data.opened){
+      showMicNote('已開啟此視窗專屬的 Edge 權限設定頁：請把「麥克風」改成「允許」後，回到這裡按 F5 重新整理。','wait',[
+        {label:'改用本機相容收音',secondary:true,onClick:switchToNativeMic},
+      ]);
+      return;
+    }
+  }catch{}finally{if(btn)btn.disabled=false;}
+  showMicNote('無法自動開啟 Edge 權限頁：請先重新啟動 SIGN2MV 後再按一次，或用一般 Chrome／Edge 開啟本頁網址，或改用「本機相容收音」。','bad',[
+    {label:'改用本機相容收音',secondary:true,onClick:switchToNativeMic},
+  ]);
+}
+const captureModeEl=$('capture-mode');
+if(captureModeEl){
+  const permBtn=document.createElement('button');
+  permBtn.type='button';permBtn.id='sign2mv-open-mic-perms';permBtn.className='secondary';
+  permBtn.textContent='開啟此視窗的瀏覽器麥克風權限設定';
+  permBtn.addEventListener('click',()=>void openBrowserMicSettings(permBtn));
+  captureModeEl.after(permBtn);
+  const syncPermBtn=()=>{permBtn.hidden=captureModeEl.value!=='browser';};
+  captureModeEl.addEventListener('change',()=>{syncPermBtn();showMicNote('','');});
+  syncPermBtn();
+}
 if(navigator.mediaDevices?.getUserMedia){
   const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia=function(constraints){
     const asking=setTimeout(()=>showMicNote('🎤 瀏覽器正在詢問「是否允許使用麥克風」：請找到那個視窗（通常在網址列下方，可能被其他視窗擋住）按「允許」。按下之前，錄音和播放都會等著。','wait'),2500);
     return original(constraints).then(stream=>{clearTimeout(asking);showMicNote('','');return stream;},error=>{
       clearTimeout(asking);
-      if(error?.name==='NotAllowedError')showMicNote('🎤 麥克風被瀏覽器封鎖了：點網址列最左邊的圖示（網站設定），把「麥克風」改成「允許」，再按 F5 重新整理。','bad');
+      if(error?.name==='NotAllowedError')showMicNote('🎤 麥克風被瀏覽器封鎖了：SIGN2MV 獨立視窗沒有網址列，請點「開啟瀏覽器麥克風權限」把「麥克風」改成「允許」後按 F5；或直接切換「本機相容收音」。','bad',[
+        {label:'開啟瀏覽器麥克風權限',onClick:openBrowserMicSettings},
+        {label:'改用本機相容收音',secondary:true,onClick:switchToNativeMic},
+      ]);
       else showMicNote('','');
       throw error;
     });

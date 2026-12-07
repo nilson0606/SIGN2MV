@@ -55,6 +55,8 @@ const soften = await import(pathToFileURL(path.join(singDir, 'recording-soften.m
 const scenes = await import(pathToFileURL(path.join(singDir, 'recording-scenes.mjs')).href);
 const audition = await import(pathToFileURL(path.join(singDir, 'recording-audition.mjs')).href);
 const i18n = await import(pathToFileURL(path.join(singDir, 'i18n-catalog.mjs')).href);
+const mix = await import(pathToFileURL(path.join(singDir, 'recording-mix.mjs')).href);
+const proc = await import(pathToFileURL(path.join(singDir, 'recording-process.mjs')).href);
 
 const html = fs.readFileSync(path.join(singDir, 'index.html'), 'utf8');
 const ranges = {};
@@ -84,6 +86,7 @@ const uniqueNormalized = new Set();
 for (const [key, preset] of presetEntries) {
   const recipe = soften.vocalEffects(preset.effects);
   assert.equal(recipe.version, 1, key);
+  assert.equal(preset.effects.ducking ?? 0, 0, `${key}: preset must default to ducking=0`);
   uniqueNormalized.add(JSON.stringify(recipe));
 
   assert.equal(typeof i18n.messages[preset.label], 'string', `Missing i18n label: ${key}`);
@@ -208,6 +211,154 @@ const abDiffs = audition.settingDifferences(
   { effects: scenes.studioMasterPresets.studio_silky_gemini.effects },
 );
 assert.ok(abDiffs.some((d) => d.label === '絲滑去刺耳／高音柔順' && d.a === '0%' && d.b === '80%'));
+
+// 5. Post-production voice/backing & local vocal regions support 0-300%
+assert.equal(ranges['post-voice-level']?.max, 300);
+assert.equal(ranges['post-backing-level']?.max, 300);
+assert.deepEqual(mix.recordingVolume({ voice: 300, backing: 300 }), { voice: 300, backing: 300 });
+assert.deepEqual(mix.recordingVolume({ voice: 350, backing: -10 }), { voice: 300, backing: 0 });
+assert.equal(soften.vocalEffects({ regions: [{ start: 0, end: 5, volume: 300 }] }).regions[0].volume, 300);
+assert.throws(() => soften.vocalEffects({ regions: [{ start: 0, end: 5, volume: 301 }] }));
+
+// 6. Default unedited-take B-slot preset (Intimate Clean) vs A-slot (Original)
+assert.equal(scenes.studioMasterPresets.intimate_clean.label, '🎧 貼近清唱自然（預設）');
+assert.ok(typeof i18n.messages[scenes.studioMasterPresets.intimate_clean.label] === 'string');
+const abDefaultDiffs = audition.settingDifferences(
+  { effects: scenes.studioMasterPresets.original.effects },
+  { effects: scenes.studioMasterPresets.intimate_clean.effects },
+);
+assert.ok(abDefaultDiffs.length >= 6, `Expected non-empty default A/B diff, got ${abDefaultDiffs.length}`);
+
+// 7. Current song/Key track scoping for post-production & actions
+assert.ok(html.includes('id="post-filter-current"'), 'Missing #post-filter-current checkbox');
+const reviewMod = await import(pathToFileURL(path.join(singDir, 'recording-review.mjs')).href);
+const refA0 = { cacheId: 'vidA_0_v1', videoId: 'vidA', pitchShift: 0 };
+const refAm5 = { cacheId: 'vidA_0_v1_key_m5', videoId: 'vidA', pitchShift: -5 };
+const rowA0 = { videoId: 'vidA', post: { reference: refA0 } };
+const rowAm5 = { videoId: 'vidA', post: { reference: refAm5 } };
+const legacyA = { videoId: 'vidA' };
+assert.equal(reviewMod.matchesRecordingReference(rowA0, null), true);
+assert.equal(reviewMod.matchesRecordingReference(rowA0, refA0), true);
+assert.equal(reviewMod.matchesRecordingReference(rowAm5, refA0), false);
+assert.equal(reviewMod.matchesRecordingReference(rowAm5, refAm5), true);
+assert.equal(reviewMod.matchesRecordingReference(legacyA, refA0), true);
+assert.equal(reviewMod.matchesRecordingReference(legacyA, refAm5), false);
+for (const key of [
+  '只顯示目前歌曲音軌',
+  '清除此音軌全部',
+  '目前歌曲音軌尚無已保存錄音',
+  '🎤 麥克風被瀏覽器封鎖了：SIGN2MV 獨立視窗沒有網址列，請點「開啟瀏覽器麥克風權限」把「麥克風」改成「允許」後按 F5；或直接切換「本機相容收音」。',
+  '已開啟此視窗專屬的 Edge 權限設定頁：請把「麥克風」改成「允許」後，回到這裡按 F5 重新整理。',
+  '無法自動開啟 Edge 權限頁：請先重新啟動 SIGN2MV 後再按一次，或用一般 Chrome／Edge 開啟本頁網址，或改用「本機相容收音」。',
+  '開啟瀏覽器麥克風權限',
+  '改用本機相容收音',
+  '開啟此視窗的瀏覽器麥克風權限設定',
+]) {
+  assert.ok(typeof i18n.messages[key] === 'string' && i18n.messages[key].length > 0, `Missing i18n: ${key}`);
+}
+const recJs = fs.readFileSync(path.join(singDir, 'recording.mjs'), 'utf8');
+const refChangedMatch = recJs.match(/referenceChanged\(\)\{[^\n]+\}/);
+assert.ok(refChangedMatch, 'Missing referenceChanged() in recording.mjs');
+assert.ok(!refChangedMatch[0].includes('render('), 'referenceChanged() must not re-fetch store.list() during recording');
+assert.ok(refChangedMatch[0].includes('renderList(cachedAll)'), 'referenceChanged() should re-render cached list on scope change');
+
+// 8. Smooth progressive phrase-bridging ducking envelope (nextDuckingState)
+{
+  const soft = proc.nextDuckingState(undefined, { rms: 0.02, voiced: true, active: true, dt: 0.1 });
+  assert.ok(soft.env < 0.15, `Soft vocal should duck gently, got env=${soft.env}`);
+
+  const loud1 = proc.nextDuckingState(undefined, { rms: 0.2, voiced: true, active: true, dt: 0.1 });
+  assert.ok(loud1.env > 0.15 && loud1.env < 0.4, `First step should glide instead of snap, got env=${loud1.env}`);
+  let st = loud1;
+  for (let k = 0; k < 4; k++) st = proc.nextDuckingState(st, { rms: 0.2, voiced: true, active: true, dt: 0.1 });
+  const peak = st.env;
+  assert.ok(peak > 0.7 && st.gainDb >= -1.0 && st.eqDb >= -3.0, `Expected smooth climb within gentle dB bounds, got ${JSON.stringify(st)}`);
+
+  // Brief 0.2 s breath pause holds steady instead of pumping back up immediately
+  st = proc.nextDuckingState(st, { rms: 0, voiced: false, active: true, dt: 0.1 });
+  st = proc.nextDuckingState(st, { rms: 0, voiced: false, active: true, dt: 0.1 });
+  assert.equal(st.env, peak, 'Breath hold must keep ducking steady');
+
+  // Smooth release over 1.5 s once hold expires
+  for (let k = 0; k < 15; k++) st = proc.nextDuckingState(st, { rms: 0, voiced: false, active: true, dt: 0.1 });
+  assert.ok(st.env > 0 && st.env < peak * 0.25, `Expected gradual release, got env=${st.env} from peak=${peak}`);
+}
+
+// 9. Linear 32-bit float offline mixing + softLimitAudioBuffer / normalizeAudioBuffer
+{
+  const mkCtx = () => {
+    const counts = { gain: 0, analyser: 0, comp: 0, shaper: 0, disconnected: 0, total: 0 };
+    const mk = (kind, extra = {}) => {
+      counts[kind]++; counts.total++;
+      return { kind, ...extra, connect(t) { return t; }, disconnect() { counts.disconnected++; } };
+    };
+    return {
+      counts,
+      currentTime: 0,
+      sampleRate: 48000,
+      destination: { kind: 'dest' },
+      createGain: () => mk('gain', { gain: { value: 1, setTargetAtTime() {} } }),
+      createAnalyser: () => mk('analyser', { fftSize: 2048, getFloatTimeDomainData() {} }),
+      createDynamicsCompressor: () => mk('comp', { threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, release: { value: 0 } }),
+      createWaveShaper: () => mk('shaper', { curve: null }),
+    };
+  };
+  const fakeMic = { connect(t) { return t; }, disconnect() {} };
+
+  const liveCtx = mkCtx();
+  const liveMix = mix.createRecordingMix(liveCtx, fakeMic, liveCtx.destination, { mode: 'mix', settings: {}, voiced: () => false, offline: false });
+  assert.equal(liveCtx.counts.comp, 1, 'Live mix must retain safety compressor');
+  assert.equal(liveCtx.counts.shaper, 1, 'Live mix must retain safety clipper');
+  liveMix.disconnect();
+  assert.equal(liveCtx.counts.disconnected, liveCtx.counts.total);
+
+  const offCtx = mkCtx();
+  const offMix = mix.createRecordingMix(offCtx, fakeMic, offCtx.destination, { mode: 'mix', settings: {}, voiced: () => false, offline: true });
+  assert.equal(offCtx.counts.comp, 0, 'Offline mix must not insert shared 20:1 compressor');
+  assert.equal(offCtx.counts.shaper, 0, 'Offline mix must not insert WaveShaper clipper');
+  offMix.disconnect();
+  assert.equal(offCtx.counts.disconnected, offCtx.counts.total);
+
+  const PrevAudioBuffer = globalThis.AudioBuffer;
+  class MockAudioBuffer {
+    constructor({ numberOfChannels, length, sampleRate }) {
+      this.numberOfChannels = numberOfChannels;
+      this.length = length;
+      this.sampleRate = sampleRate;
+      this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+    }
+    getChannelData(c) { return this.channels[c]; }
+  }
+  if (typeof globalThis.AudioBuffer !== 'function') globalThis.AudioBuffer = MockAudioBuffer;
+  try {
+    const clean = new AudioBuffer({ numberOfChannels: 2, length: 128, sampleRate: 48000 });
+    clean.getChannelData(0).fill(0.5);
+    assert.equal(proc.softLimitAudioBuffer(clean), clean, 'Clean signal must bypass soft limiter untouched');
+
+    const hot = new AudioBuffer({ numberOfChannels: 2, length: 4800, sampleRate: 48000 });
+    const ch0 = hot.getChannelData(0), ch1 = hot.getChannelData(1);
+    for (let i = 0; i < hot.length; i++) {
+      ch0[i] = i === 0 ? 0.3 : 1.6 * Math.sin((2 * Math.PI * 440 * i) / 48000);
+      ch1[i] = ch0[i];
+    }
+    const limited = proc.softLimitAudioBuffer(hot);
+    assert.notEqual(limited, hot);
+    assert.equal(limited.getChannelData(0)[0], ch0[0], 'Quiet samples below knee stay bit-identical');
+    const maxLimited = limited.getChannelData(0).reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    assert.ok(maxLimited > 0.9 && maxLimited < 0.98, `Expected soft-limited peak in (0.9, 0.98), got ${maxLimited}`);
+
+    const normed = proc.normalizeAudioBuffer(hot, -14);
+    const n0 = normed.getChannelData(0);
+    const rmsNorm = Math.sqrt(n0.reduce((s, x) => s + x * x, 0) / n0.length);
+    const rmsNormDb = 20 * Math.log10(rmsNorm);
+    const maxNorm = n0.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    assert.ok(Math.abs(rmsNormDb - (-14)) < 0.8, `Expected hot +4 dBFS buffer scaled to ~-14 dBFS, got ${rmsNormDb.toFixed(2)} dBFS`);
+    assert.ok(maxNorm < 0.95, `Expected normalized peak < 0.95, got ${maxNorm}`);
+  } finally {
+    if (PrevAudioBuffer === undefined) delete globalThis.AudioBuffer;
+    else globalThis.AudioBuffer = PrevAudioBuffer;
+  }
+}
 """
     )
 
@@ -365,7 +516,7 @@ const allOff = soften.vocalEffects({ rescue: Object.fromEntries(repair.rescueOpt
 assert.equal(allOff.rescue, undefined, 'All-false rescue must omit the rescue key');
 
 const withHarsh = soften.vocalEffects({ rescue: { harshHighs: true, loudPeaks: true } });
-assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false });
+assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false, hfPlosives: false });
 const sfx = soften.recordingEffectsSuffix({ vocalEffects: withHarsh, postVolume: {} });
 assert.ok(sfx.includes('補救_高音消刺+爆音壓穩'), sfx);
 
@@ -374,6 +525,11 @@ const diffs = audition.settingDifferences(
   { effects: {} },
 );
 assert.ok(diffs.some((d) => d.label === '高音刺耳緊繃自動消刺' && d.a === '開啟' && d.b === '關閉'));
+const hfDiffs = audition.settingDifferences(
+  { effects: { rescue: { hfPlosives: true } } },
+  { effects: {} },
+);
+assert.ok(hfDiffs.some((d) => d.label === '高頻噴麥／氣爆聲自動消除' && d.a === '開啟' && d.b === '關閉'));
 
 for (const key of [
   '🩺 常見瑕疵自動補救（打勾自動偵測）',
@@ -382,6 +538,7 @@ for (const key of [
   '小聲句尾／氣虛自動補亮',
   '鼻音／胸悶混濁自動消悶',
   '低頻噴麥／噗噗聲自動消除',
+  '高頻噴麥／氣爆聲自動消除',
   '全部取消勾選',
 ]) {
   assert.ok(typeof i18n.messages[key] === 'string' && i18n.messages[key].length > 0, `Missing i18n: ${key}`);
@@ -480,6 +637,23 @@ const synthVoice = (t, f0, amp) => amp * (0.7 * Math.sin(2 * Math.PI * f0 * t) +
   assert.ok(cleanDelta < 0.5, `plosives changed clean 440 Hz phrase by ${cleanDelta} dB`);
   assert.ok(popDrop >= 5.0, `plosives attenuation too small: ${popDrop} dB`);
 }
+
+// 2e. hfPlosives: fast-suppresses unvoiced 2.5-12 kHz air blast while sparing bright voiced vowel
+{
+  const blastFreqs = [3200, 4150, 5300, 6700, 8100, 9800];
+  const sig = makeSignal(1.8, (t) => {
+    if (t < 0.9) return synthVoice(t, 350, 0.08) + 0.02 * Math.sin(2 * Math.PI * 6000 * t);
+    let burst = 0;
+    for (let j = 0; j < blastFreqs.length; j++) burst += 0.08 * Math.cos(2 * Math.PI * blastFreqs[j] * t + j * 1.1);
+    return burst;
+  });
+  const res = repair.repairChannels([sig], fsHz, { rescue: { hfPlosives: true } });
+  const out = res.channels[0];
+  const cleanDelta = Math.abs(rmsDb(out, 0.2, 0.7) - rmsDb(sig, 0.2, 0.7));
+  const blastDrop = rmsDb(sig, 1.05, 1.45) - rmsDb(out, 1.05, 1.45);
+  assert.ok(cleanDelta < 0.5, `hfPlosives changed clean voiced vowel by ${cleanDelta} dB`);
+  assert.ok(blastDrop >= 6.0, `hfPlosives attenuation too small: ${blastDrop} dB`);
+}
 """
     )
 
@@ -529,4 +703,116 @@ const gateLevels = audition.comparisonLevels([quiet, padded], true);
 assert.ok(Math.abs(gateLevels[0] - gateLevels[1]) < 0.05, `Silence gating skewed levels: ${gateLevels}`);
 """
     )
+
+
+def test_recording_archive_list_encoded_cache(tmp_path) -> None:
+    """Per-record encoded listing matches list() across cold/warm cache, update, patch, missing audio, and delete."""
+    import io
+    import json
+    import struct
+    import uuid
+    import wave
+
+    from app.sing_archive import RecordingArchive
+
+    def wav_bytes(seconds: float = 0.5, rate: int = 48000) -> bytes:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(b"\x00\x00" * int(seconds * rate))
+        return buf.getvalue()
+
+    arc = RecordingArchive(tmp_path / "recordings")
+    arc.ready()
+
+    def import_take(created: float, title: str, with_voice: bool = False) -> str:
+        rid = str(uuid.uuid4())
+        mix = wav_bytes(0.5)
+        voice = wav_bytes(0.5) if with_voice else b""
+        meta = {
+            "id": rid,
+            "title": title,
+            "mime": "audio/wav",
+            "created": created,
+            "seconds": 0.5,
+            "bytes": len(mix),
+            "videoId": "vid1",
+            "complete": True,
+            "post": {"version": 1},
+        }
+        if with_voice:
+            meta["rawMime"] = "audio/wav"
+            meta["rawBytes"] = len(voice)
+        raw = json.dumps(meta).encode("utf-8")
+        bundle = tmp_path / f"{rid}.bundle"
+        bundle.write_bytes(struct.pack("<I", len(raw)) + raw + mix + voice)
+        arc.import_bundle(rid, bundle)
+        return rid
+
+    def decode_encoded(cache: dict) -> dict:
+        head, items, tail = arc.list_encoded(cache)
+        payload = head + b",".join(items) + tail
+        return json.loads(payload.decode("utf-8"))
+
+    r1 = import_take(1000.0, "第一首", with_voice=False)
+    r2 = import_take(2000.0, "第二首", with_voice=True)
+    cache: dict = {}
+
+    expected = arc.list()
+    assert decode_encoded(cache) == expected
+    assert len(cache) == 2
+    assert decode_encoded(cache) == expected
+
+    m1 = arc.get(r1)
+    arc.update(r1, {**m1, "title": "更新後"})
+    assert decode_encoded(cache) == arc.list()
+
+    arc.patch(r1, {"post.rmvpeAnalysis": {"version": 1, "hz": [440]}})
+    assert decode_encoded(cache) == arc.list()
+
+    (arc.dir(r2) / "voice.wav").unlink()
+    expected_corrupt = arc.list()
+    assert [r["id"] for r in expected_corrupt["records"]] == [r1]
+    assert decode_encoded(cache) == expected_corrupt
+    assert (str(arc.root), r2) not in cache
+
+    arc.delete(r1)
+    expected_del = arc.list()
+    assert decode_encoded(cache) == expected_del
+    assert expected_del["records"] == []
+    assert cache == {}
+
+
+def test_open_mic_permissions_endpoint(client, monkeypatch, root) -> None:
+    """Browser-mic settings shortcut requires auth, validates local host, and targets runtime/browser."""
+    from app import browser
+    from app.paths import Paths
+
+    assert client.post("/sr/microphone/permissions").status_code == 403
+    tok = client.get("/sr/session").json()["token"]
+    h = {"X-Karaoke-Token": tok}
+    assert client.post("/sr/microphone/permissions", headers={**h, "host": "example.com"}).status_code in (400, 403)
+
+    seen = []
+    monkeypatch.setattr(browser, "open_mic_permissions", lambda paths, origin: seen.append((paths, origin)) or True)
+    res = client.post("/sr/microphone/permissions", headers=h)
+    assert res.status_code == 200 and res.json() == {"opened": True, "origin": "http://127.0.0.1:9700"}
+    assert len(seen) == 1 and seen[0][1] == "http://127.0.0.1:9700"
+
+    monkeypatch.undo()
+    monkeypatch.delenv("SIGN2MV_NO_BROWSER", raising=False)
+    monkeypatch.setattr(browser.os, "name", "nt")
+    monkeypatch.setattr(browser, "find_edge", lambda: r"C:\Edge\msedge.exe")
+    popen_calls = []
+    monkeypatch.setattr(browser.subprocess, "Popen", lambda args, **kw: popen_calls.append(args))
+    paths = Paths(root)
+    assert browser.open_mic_permissions(paths, "http://127.0.0.1:9700") is True
+    assert len(popen_calls) == 1
+    args = popen_calls[0]
+    assert args[0] == r"C:\Edge\msedge.exe"
+    assert f"--user-data-dir={paths.browser_profile}" in args
+    assert not any(a.startswith("--app=") for a in args)
+    assert "edge://settings/content/siteDetails?site=http%3A%2F%2F127.0.0.1%3A9700" in args
 

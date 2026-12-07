@@ -135,7 +135,7 @@ export function normalizeAudioBuffer(buffer,targetDbfs=-14){
   const windows=Math.max(1,Math.ceil(buffer.length/win));
   const refRms=Math.sqrt(activeCount?activePow/activeCount:allPow/windows);
   if(refRms<=1e-6)return buffer;
-  const gain=Math.max(10**(-12/20),Math.min(10**(14/20),10**(targetDbfs/20)/refRms));
+  const gain=Math.max(10**(-24/20),Math.min(10**(14/20),10**(targetDbfs/20)/refRms));
   const ceiling=.944,knee=.78,span=ceiling-knee;
   const out=new AudioBuffer({numberOfChannels:buffer.numberOfChannels,length:buffer.length,sampleRate:rate});
   for(let c=0;c<buffer.numberOfChannels;c++){
@@ -147,14 +147,51 @@ export function normalizeAudioBuffer(buffer,targetDbfs=-14){
   }
   return out;
 }
-function fixedRecordingMix(context,voice,meta,volume){
+export function softLimitAudioBuffer(buffer,{knee=.85,ceiling=.98}={}){
+  let peak=0;
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    const src=buffer.getChannelData(c);
+    for(let i=0;i<src.length;i++){const a=Math.abs(src[i]);if(a>peak)peak=a;}
+  }
+  if(peak<=knee)return buffer;
+  const span=ceiling-knee,out=new AudioBuffer({numberOfChannels:buffer.numberOfChannels,length:buffer.length,sampleRate:buffer.sampleRate});
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    const src=buffer.getChannelData(c),dst=out.getChannelData(c);
+    for(let i=0;i<src.length;i++){
+      const v=src[i],a=Math.abs(v);
+      dst[i]=a<=knee?v:Math.sign(v)*(knee+span*Math.tanh((a-knee)/span));
+    }
+  }
+  return out;
+}
+function fixedRecordingMix(context,voice,meta,volume,{offline=false}={}){
   const fixed=meta.fixedMixGains,trim=recordingVolume(volume);
   if(fixed.version!==1||![fixed.voice,fixed.backing].every(n=>Number.isFinite(n)&&n>=0&&n<=16))throw Error('保存的混音音量無效。');
-  const input=context.createGain(),v=context.createGain(),b=context.createGain(),ceiling=context.createWaveShaper();
+  const input=context.createGain(),v=context.createGain(),b=context.createGain();
   v.gain.value=fixed.voice*trim.voice/100;b.gain.value=meta.mode==='mix'?fixed.backing*trim.backing/100:0;
-  ceiling.curve=Float32Array.from({length:4097},(_,i)=>Math.max(-.98,Math.min(.98,i/2048-1)));
-  voice.connect(v);input.connect(b);v.connect(ceiling);b.connect(ceiling);ceiling.connect(context.destination);
-  return {input,postVoice:v,bus:ceiling,disconnect(){for(const node of [input,v,b,ceiling])node.disconnect();}};
+  let bus;
+  if(offline){bus=context.createGain();}
+  else{bus=context.createWaveShaper();bus.curve=Float32Array.from({length:4097},(_,i)=>Math.max(-.98,Math.min(.98,i/2048-1)));}
+  voice.connect(v);input.connect(b);v.connect(bus);b.connect(bus);bus.connect(context.destination);
+  return {input,postVoice:v,bus,disconnect(){for(const node of [input,v,b,bus])node.disconnect();}};
+}
+export function nextDuckingState(state = { env: 0, hold: 0 }, { rms = 0, voiced = false, active = true, dt = 0.1 } = {}) {
+  const db = 20 * Math.log10(Math.max(1e-6, rms));
+  const x = Math.max(0, Math.min(1, (db + 38) / 24));
+  const target = active && voiced ? x * x * (3 - 2 * x) : 0;
+  let { env = 0, hold = 0 } = state;
+  if (target > env) {
+    hold = 0.3;
+    env += (target - env) * (1 - Math.exp(-dt / 0.28));
+  } else if (target >= 0.08) {
+    hold = 0.3;
+    env += (target - env) * (1 - Math.exp(-dt / 0.45));
+  } else if (hold > 0) {
+    hold = Math.max(0, hold - dt);
+  } else {
+    env += (0 - env) * (1 - Math.exp(-dt / 0.65));
+  }
+  return { env, hold, gainDb: -1.0 * env, eqDb: -3.0 * env };
 }
 export async function remixRecording(raw, tracks, meta, ms, {softening='off',volume,effects,edit=meta.postEdit,progress,previewWindow=null}={}) {
   const shift=delaySeconds(ms), rate=raw.sampleRate;
@@ -192,12 +229,12 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     w.envelope.forEach((pt,i)=>{if(pt.time>=winStart&&pt.time<=winEnd)voiceGate.gain[i&&pt.time>winStart?'linearRampToValueAtTime':'setValueAtTime'](1-pt.gain,pt.time-winStart);});
     if(w.when+w.duration<=winEnd)voiceGate.gain.setValueAtTime(1,w.when+w.duration-winStart);
   }
-  const mix=meta.fixedMixGains?fixedRecordingMix(context,voiceGate,meta,volume):createRecordingMix(context,voiceGate,context.destination,{mode:meta.mode,settings:meta.balance,voiced:()=>false,volume});
+  const mix=meta.fixedMixGains?fixedRecordingMix(context,voiceGate,meta,volume,{offline:true}):createRecordingMix(context,voiceGate,context.destination,{mode:meta.mode,settings:meta.balance,voiced:()=>false,volume,offline:true});
   // Attach Reverb & Echo POST-voiceGain so phrase-ending reverb tails never pump when auto-balance moves.
   const spatial=attachSpatialEffects(context,mix.postVoice,mix.bus,recipe,{timeOffset:winStart,endLimit:winEnd});
   const duckAmount=meta.mode==='mix'?(recipe.ducking||0):0;
   const duckGain=context.createGain(),duckEq=context.createBiquadFilter();
-  duckEq.type='peaking';duckEq.frequency.value=1800;duckEq.Q.value=1.0;
+  duckEq.type='peaking';duckEq.frequency.value=1800;duckEq.Q.value=0.9;
   const backingTarget=duckAmount?duckEq:mix.input;
   if(duckAmount){duckEq.connect(duckGain);duckGain.connect(mix.input);}
   const backingGate=context.createGain();backingGate.connect(backingTarget);
@@ -250,7 +287,7 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     node.start(sAt-winStart,segment.songTime+(sAt-segment.offset),eAt-sAt);
   }
   // Automate the same two buses offline + smooth backing pocket ducking when the singer is active.
-  let sampleIndex=0,duckEnv=0,stepIdx=0;
+  let sampleIndex=0,duckState={env:0,hold:0},stepIdx=0;
   for(let t=winStart;t<winEnd;t+=.1){
     const sourceTime=t+shift, segment=meta.post.segments.find(s=>t>=s.offset&&t<s.offset+s.duration);
     while(sampleIndex+1<meta.post.samples.length&&meta.post.samples[sampleIndex+1].offset<=sourceTime)sampleIndex++;
@@ -261,12 +298,11 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     const inFull=fullWindows.some(w=>t>=w.when&&t<w.when+w.duration);
     const inOrigOnly=inFull||windows.some(w=>w.mode==='original'&&t>=w.when&&t<w.when+w.duration);
     if(duckAmount){
-      const singerActive=!inOrigOnly&&voiced&&vRms>.015&&(fadeLevel(recipe.fades??[],t)>.2);
-      const tgt=singerActive?1:0,tau=tgt>duckEnv?.08:.28;
-      duckEnv+=(tgt-duckEnv)*(1-Math.exp(-.1/tau));
-      const amt=duckEnv*(duckAmount/100);
-      duckGain.gain.setTargetAtTime(10**((-2*amt)/20),t-winStart,.08);
-      duckEq.gain.setTargetAtTime(-3.5*amt,t-winStart,.08);
+      const fade=fadeLevel(recipe.fades??[],t);
+      duckState=nextDuckingState(duckState,{rms:vRms*fade,voiced,active:!inOrigOnly&&fade>.05,dt:.1});
+      const scale=duckAmount/100;
+      duckGain.gain.setTargetAtTime(10**((duckState.gainDb*scale)/20),t-winStart,.14);
+      duckEq.gain.setTargetAtTime(duckState.eqDb*scale,t-winStart,.14);
     }
     if(!meta.fixedMixGains){
       const songAt=segment?segment.songTime+t-segment.offset:0;
@@ -294,5 +330,5 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
   }else{
     result=editRecordingAudio(rendered,cuts);
   }
-  return recipe.normalize?normalizeAudioBuffer(result,-14):result;
+  return recipe.normalize?normalizeAudioBuffer(result,-14):softLimitAudioBuffer(result);
 }

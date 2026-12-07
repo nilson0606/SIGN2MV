@@ -277,7 +277,7 @@
     </section>
   <section id="recording-post" class="card" tabindex="-1" aria-labelledby="post-heading">
     <div class="section-top"><h2 id="post-heading"><span class="step">02</span> 錄音後處理</h2><span class="subtle">調整音量與延時，不必重唱</span></div>
-    <label for="post-recording">選擇已保存的錄音</label><select id="post-recording"><option value="">尚無錄音</option></select>
+    <div class="post-recording-bar"><label for="post-recording">選擇已保存的錄音</label><label class="check-option post-scope-toggle"><input id="post-filter-current" type="checkbox" checked><span id="post-filter-label">只顯示目前歌曲音軌</span></label></div><select id="post-recording"><option value="">尚無錄音</option></select>
     <div id="selected-recording-actions" class="button-row" aria-label="選取錄音的操作">
       <button id="selected-recording-preview" type="button" class="secondary" disabled>試聽</button>
       <button id="selected-recording-voice" type="button" class="secondary" disabled aria-describedby="post-preview-help">只聽人聲</button>
@@ -349,8 +349,8 @@
     <div id="post-ab-editor" class="audition-slot-b" data-slot="b" aria-labelledby="post-ab-editor-heading">
       <div class="ab-editor-heading"><div><h3 id="post-ab-editor-heading">正在調整 B 組</h3><p class="help">另存保留 A／B 各自設定。還原只重設目前組：原音、殘響 0%、回聲 0%、音量 100%、校正回到這筆錄音當時的收音延遲；剪輯保留。</p></div><div class="ab-editor-switch" role="group" aria-label="切換正在編輯的設定"><button id="post-audition-a-edit" class="audition-slot-a" type="button" aria-pressed="false" disabled>A 設定</button><button id="post-audition-b-edit" class="audition-slot-b" type="button" aria-pressed="true" disabled>B 設定</button><button id="post-audition-reset" class="secondary" type="button" disabled title="還原目前組別的系統預設音量、延時與效果；另一組、剪輯與已保存錄音保留">還原 B 預設設定</button></div></div>
     <div class="recording-levels">
-      <div><label for="post-voice-level">歌唱者音量 <output id="post-voice-value" for="post-voice-level">100%</output></label><input id="post-voice-level" type="range" min="0" max="200" step="5" value="100" disabled aria-describedby="post-volume-help"></div>
-      <div><label for="post-backing-level">配樂／和音音量 <output id="post-backing-value" for="post-backing-level">100%</output></label><input id="post-backing-level" type="range" min="0" max="200" step="5" value="100" disabled aria-describedby="post-volume-help"></div>
+      <div><label for="post-voice-level">歌唱者音量 <output id="post-voice-value" for="post-voice-level">100%</output></label><input id="post-voice-level" type="range" min="0" max="300" step="5" value="100" disabled aria-describedby="post-volume-help"></div>
+      <div><label for="post-backing-level">配樂／和音音量 <output id="post-backing-value" for="post-backing-level">100%</output></label><input id="post-backing-level" type="range" min="0" max="300" step="5" value="100" disabled aria-describedby="post-volume-help"></div>
     </div>
     <p id="post-volume-help" class="help">100% 沿用錄音時的音量平衡；往左降低、往右提高，0% 靜音。配樂與和音一起調整；只錄歌唱者的錄音無配樂可調。按「重新合成」後才會套用，再播放成品試聽；成品會保留目前設定，可繼續後製，每次都從原始歌聲重新計算。</p>
     <label for="remix-delay">歌聲延時校正（毫秒）</label><input id="remix-delay" type="number" min="-2000" max="2000" step="10" value="0">
@@ -360,7 +360,7 @@
       <select id="post-master-preset" aria-describedby="post-master-status"><option value="">— 選擇精修範本（立即套用一整組參數，可再微調） —</option></select>
       <p id="post-master-status" class="help" role="status">一鍵套用「低切＋精準去噪／齒音＋壓縮＋空氣感＋250 Hz 潔淨殘響＋伴奏讓位＋響度標準化」，馬上聽出落差。</p>
     </div>
-    <details id="post-rescue-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>🩺 常見瑕疵自動補救（打勾自動偵測）</strong><span id="post-rescue-summary">已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消噴麥）</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
+    <details id="post-rescue-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>🩺 常見瑕疵自動補救（打勾自動偵測）</strong><span id="post-rescue-summary">已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥）</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
       <fieldset id="post-rescue-fields" disabled><legend>只對偵測到的瑕疵段落動態出手，平常唱得好的句子幾乎不動</legend>
         <p class="help">可與上方任一「✨ 一鍵錄音室精修」疊加打勾；只處理乾淨原始歌聲，不影響伴奏與和音。</p>
         <div class="post-rescue-grid">
@@ -369,6 +369,7 @@
           <label class="check-option"><input id="post-rescue-weak" type="checkbox"><span><strong>小聲句尾／氣虛自動補亮</strong><small>偵測有音高卻明顯偏弱（−5 dB 以下）的氣弱句或尾音自動平滑提補（最多 +5.5 dB），安靜休止不拉底噪。</small></span></label>
           <label class="check-option"><input id="post-rescue-mud" type="checkbox"><span><strong>鼻音／胸悶混濁自動消悶</strong><small>僅在 200–520 Hz 鼻音悶濁能量明顯過重時動態削減，平常不抽薄聲音厚度。</small></span></label>
           <label class="check-option"><input id="post-rescue-plosives" type="checkbox"><span><strong>低頻噴麥／噗噗聲自動消除</strong><small>偵測 135 Hz 以下突發氣流低頻轟響瞬間濾除，保留正常歌聲與低音。</small></span></label>
+          <label class="check-option"><input id="post-rescue-hf-plosives" type="checkbox"><span><strong>高頻噴麥／氣爆聲自動消除</strong><small>偵測無音高或高頻過載的「ㄆ／ㄊ／氣流」短瞬間爆衝（2.5–12 kHz）瞬間壓穩，保留正常咬字與亮澤。</small></span></label>
         </div>
         <button id="post-rescue-reset" type="button" class="secondary">全部取消勾選</button>
       </fieldset>

@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Sing page, offline post-production bus: sum vocals and backing linearly in 32-bit float (`offline: true` in
+  `createRecordingMix` and `fixedRecordingMix`), removing the shared `-2 dBFS / 20:1` compressor from offline
+  renders so loud vocal peaks no longer pump the backing track; `normalizeAudioBuffer()` now handles up to
+  `24 dB` attenuation and `softLimitAudioBuffer()` transparently protects unnormalized renders (`tests/test_sing_presets.py`).
+- Sing page, post-production presets & ducking: disable automatic backing ducking (`ducking: 0`) across all
+  `studioMasterPresets` so backing levels stay steady by default, and upgrade the manual `#post-ducking`
+  envelope (`nextDuckingState()` in `recording-process.mjs`) to a vocal-loudness-proportional,
+  phrase-bridging smooth glide (`0.28 s` onset, `0.30 s` breath hold, `0.65 s` release, gentle `-3 dB`
+  1.8 kHz pocket / `-1 dB` max broadband dip; `tests/test_sing_presets.py`).
+- Sing page, browser mic permissions in `--app` mode: add `POST /sr/microphone/permissions` (`app/browser.py`,
+  `app/api_sing.py`) and one-click buttons in both `#sign2mv-mic-note` and `#voice-settings` (`sign2mv-embed.mjs`)
+  to open Microsoft Edge's site-permissions page for SIGN2MV's isolated `runtime/browser` profile (plus quick
+  switching to native capture), so both browser and native capture modes are usable inside the standalone app
+  window (`tests/test_sing_presets.py`).
+- Sing page, native capture & recordings list: stop `recording.referenceChanged()` from re-fetching
+  `/sr/recordings` on every UI control refresh (re-render the cached list synchronously instead), and add
+  per-record JSON caching plus chunked streaming (`StreamingResponse`) to `GET /sr/recordings`
+  (`RecordingArchive.list_encoded()`) so large recording archives do not stall the event loop / GIL during
+  native WASAPI microphone capture (`tests/test_sing_presets.py`).
+- Sing page, post-production: filter `#post-recording`, `#score-recording`, action buttons, `#post-delete-all`
+  ("Clear this track"), and `#recording-list` to the currently loaded song and key by default (`#post-filter-current`,
+  untick to view all songs), updating automatically when switching songs (`matchesRecordingReference()`).
+- Sing page, post-production: set **🎧 Intimate Clean (Default)** (`intimate_clean`) as the initial B-slot preset
+  whenever opening an unedited recording (set A keeps the pure dry original for instant A/B comparison, saved
+  remixes retain their own settings, and files stay untouched until rendered; `tests/test_sing_presets.py`).
+- Sing page, post-production: add independent 6th auto-rescue toggle **高頻噴麥／氣爆聲自動消除** (`hfPlosives`
+  in `recording-repair.mjs`, `#post-rescue-hf-plosives`) targeting unvoiced 2.5–12 kHz air-blast bursts with fast
+  3 ms attack while sparing sung vowels; tested in `tests/test_sing_presets.py`.
+- Sing page, post-production: raise singer and backing/harmony volume sliders (`#post-voice-level`, `#post-backing-level`)
+  and local vocal volume regions from `200%` to `300%` (`recordingVolume()`, `vocalEffects()`); live-capture balance
+  remains `0–200%` and existing peak protection keeps mixes below clipping.
 - MV picture cards: a new style, **極簡_claude・SVG** (Simple (Claude · SVG)). The same cards as 極簡_claude (the
   same places, people, plan and song look), painted as vector shapes and drawn by resvg-py (already installed for
   the 極簡_SVG styles): smooth gradients for sky, ground and water, soft shading on outlined shapes and round
