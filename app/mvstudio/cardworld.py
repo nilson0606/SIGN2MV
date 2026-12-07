@@ -459,6 +459,10 @@ class K:
             return self.flat
         return self.ink if self.ink else tuple(int(v * 0.6) for v in fill[:3])
 
+    def small(self):
+        """The picture at the card's size (the canvas is twice as big)."""
+        return self.im.resize((W, H), Image.LANCZOS)
+
     def blur(self, radius=7):
         """Put what is painted so far out of focus (what comes after it stays sharp)."""
         small = self.im.resize((W // 2, H // 2), Image.BILINEAR).filter(ImageFilter.GaussianBlur(radius))
@@ -1371,7 +1375,7 @@ def weather(k, kind):
 
 # ------------------------------------------------------------------------------------------------ the card
 def _finish(k, border):
-    return _finish_im(k.im.resize((W, H), Image.LANCZOS), k.ink or (70, 76, 100), border)
+    return _finish_im(k.small(), k.ink or (70, 76, 100), border)
 
 
 def _finish_im(im, ink, border):
@@ -1396,25 +1400,26 @@ def _finish_im(im, ink, border):
     return im
 
 
-def draw(spec: str, world: Dict[str, Any], seed: int = 0) -> Image.Image:
-    """The card as a 1920x1080 picture (the same spec, world and seed always give the same picture)."""
+def draw(spec: str, world: Dict[str, Any], seed: int = 0, painter: Any = None) -> Image.Image:
+    """The card as a 1920x1080 picture (the same spec, world and seed always give the same picture).
+    painter: the canvas class, K (Pillow) or card_claude_svg.SK (the same card painted in SVG)."""
     got = parse(spec)
     if not got or not valid_world(world):
         raise KeyError(spec)
     if got[5] in POST_FRAMES and world.get("grade") in ("standard", "premium"):
         from . import card_shots
-        return card_shots.compose(spec, world, seed)
+        return card_shots.compose(spec, world, seed, painter)
     import zlib
-    k = _paint(spec, world, seed)
+    k = _paint(spec, world, seed, painter)
     im = _finish(k, world["border"])
     return _finish_standard(im, zlib.crc32(spec.encode())) if k.std else im
 
 
-def _paint(spec: str, world: Dict[str, Any], seed: int = 0) -> "K":
+def _paint(spec: str, world: Dict[str, Any], seed: int = 0, painter: Any = None) -> "K":
     """The card painted on its canvas (twice the size; not yet scaled down and finished)."""
     place, light, wth, subject, prop, frame, pos, n = parse(spec)  # type: ignore[misc]
     import zlib
-    k = K(world, light, zlib.crc32(spec.encode()) + int(seed) % 999983)
+    k = (painter or K)(world, light, zlib.crc32(spec.encode()) + int(seed) % 999983)
     std = k.std
     if frame in FRAMES_STD + FRAMES_PREM and not std or frame in POST_FRAMES:
         frame = "mid"

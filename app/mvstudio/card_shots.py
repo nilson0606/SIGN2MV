@@ -16,7 +16,7 @@ from . import cardworld as cw
 W, H = cw.W, cw.H
 
 
-def compose(spec: str, world: Dict[str, Any], seed: int = 0) -> Image.Image:
+def compose(spec: str, world: Dict[str, Any], seed: int = 0, painter: Any = None) -> Image.Image:
     place, light, wth, subject, prop, frame, pos, n = cw.parse(spec)  # type: ignore[misc]
     r = random.Random(zlib.crc32(spec.encode()) + int(seed) % 999983)
     ink = cw.LINES[world["line"]][0] or (70, 76, 100)
@@ -24,7 +24,7 @@ def compose(spec: str, world: Dict[str, Any], seed: int = 0) -> Image.Image:
     def inner(**kw) -> Image.Image:
         sp = cw.card(kw.get("place", place), kw.get("light", light), kw.get("weather", wth), kw.get("subject", subject),
                      kw.get("prop", prop), kw.get("frame", "mid"), kw.get("pos", pos), n)
-        return cw._paint(sp, world, seed).im.resize((W, H), Image.LANCZOS)
+        return cw._paint(sp, world, seed, painter).small()
 
     im = {"split": _split, "window": _window, "photo": _photo, "globe": _globe, "memory": _memory, "tilt": _tilt}[frame](
         inner, world, r, place=place, light=light, subject=subject, prop=prop, n=n)

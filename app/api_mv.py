@@ -1442,7 +1442,7 @@ def router(ctx: Context) -> APIRouter:
                     st_val = str(info.get("style") or "")
                     have.append({"slot": f"scene:{int(m.group(1))}" if m else f"inst:{mi.group(1)}", "card": info["card"],
                                  "look": int(info.get("look", 0) or 0), "tone": info["tone"], "file": fn, "print": pr,
-                                 "style": st_val if (st_val == "ai" or st_val in cards.GEMINI_ALL_STYLES) else "",
+                                 "style": st_val if (st_val == "ai" or st_val in cards.KEPT_STYLES) else "",
                                  "aiseed": int(info.get("aiseed", 0) or 0),
                                  "aiway": str(info.get("aiway") or ""),
                                  "aipeople": str(info.get("aipeople") or "")})
@@ -1530,7 +1530,7 @@ def router(ctx: Context) -> APIRouter:
                     out[c["print"]]["aiway"] = c["aiway"]
                 if c.get("aipeople"):
                     out[c["print"]]["aipeople"] = c["aipeople"]
-            elif c.get("style") in cards.GEMINI_ALL_STYLES:
+            elif c.get("style") in cards.KEPT_STYLES:
                 out[c["print"]]["style"] = c["style"]
         return out
 
@@ -1570,7 +1570,7 @@ def router(ctx: Context) -> APIRouter:
         known.pop(replace_print, None)
         if pr:
             rec_extra = dict(extra or {})
-            if style in cards.GEMINI_ALL_STYLES and "style" not in rec_extra:
+            if style in cards.KEPT_STYLES and "style" not in rec_extra:
                 rec_extra["style"] = style
             known[pr] = dict({"card": name, "look": look, "tone": tone, "seed": seed}, **rec_extra)
         cards.write_record(illust_dir, tone, known, seed, world, state["round"])
@@ -1613,7 +1613,7 @@ def router(ctx: Context) -> APIRouter:
                 return jerr(409, "這一張是 AI 圖卡，請用它自己的「重畫」")
             name, look = hit["card"], hit["look"]
             hit_style = str(hit.get("style") or "")
-            draw_style = req_style or (hit_style if hit_style in cards.GEMINI_ALL_STYLES else "simple")
+            draw_style = req_style or (hit_style if hit_style in cards.KEPT_STYLES else "simple")
             old_print = core._photo_print(str(out_path)) or ""
         else:
             hit = next((c for c in state["empty"] if c["slot"] == slot), None)
@@ -1621,7 +1621,7 @@ def router(ctx: Context) -> APIRouter:
                 return jerr(409, "這一格已經有照片，沒有畫簡易圖卡")
             name, look = hit["card"], hit["look"]
             draw_style = req_style or "simple"
-        if draw_style in cards.GEMINI_SVG_VARIANTS:
+        if draw_style in cards.SVG_STYLES:
             svg_st = cards.svg_status()
             if not svg_st["available"]:
                 return jerr(503, svg_st["reason"])

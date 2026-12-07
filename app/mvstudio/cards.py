@@ -592,7 +592,11 @@ GEMINI_ALIASES = {
     "gemini_line": "scifi",
 }
 GEMINI_ALL_STYLES = {**GEMINI_VARIANTS, **GEMINI_SVG_VARIANTS, **GEMINI_ALIASES}
-STYLES = ("simple",) + tuple(GEMINI_ALL_STYLES.keys())
+# [2026-12-07] 極簡_claude・SVG: the cards of "simple" (cardworld), painted in SVG (card_claude_svg)
+CLAUDE_SVG = "claude_svg"
+STYLES = ("simple", CLAUDE_SVG) + tuple(GEMINI_ALL_STYLES.keys())
+KEPT_STYLES = frozenset(GEMINI_ALL_STYLES) | {CLAUDE_SVG}      # styles besides "simple" a card's record keeps
+SVG_STYLES = frozenset(GEMINI_SVG_VARIANTS) | {CLAUDE_SVG}     # styles that need resvg-py
 
 
 def svg_status() -> Dict[str, Any]:
@@ -613,7 +617,7 @@ def valid_card(name: object) -> bool:
 def draw(name: str, look: int = 0, tone: str = "fresh", seed: int = 0, world: object = None,
          style: str = "simple") -> Image.Image:
     """The card as a 1920x1080 picture. The same name, look, tone, seed, world and style always give the same
-    picture. style='simple' draws Claude's cardworld/comic look; style in GEMINI_VARIANTS draws one of Gemini's
+    picture. style='simple' draws Claude's cardworld/comic look; 'claude_svg' the same card painted in SVG; style in GEMINI_VARIANTS draws one of Gemini's
     four independent original styles (modern/ancient/cute/scifi) with facial features. A name from cardworld.plan()
     is drawn in the song's world; a scene name is one of the first cards (seed: the song's, song_style; 0 draws the
     plain look)."""
@@ -621,6 +625,11 @@ def draw(name: str, look: int = 0, tone: str = "fresh", seed: int = 0, world: ob
         raise KeyError(tone)
     if style not in STYLES:
         raise KeyError(style)
+    if style == CLAUDE_SVG:
+        if cardworld.parse(name):
+            from . import card_claude_svg
+            return _tone(card_claude_svg.draw(name, world, int(seed or 0)), tone)   # type: ignore[arg-type]
+        style = "simple"      # a scene of the first cards (from before songs had worlds) is drawn as it was
     if style in GEMINI_ALL_STYLES:
         if not valid_card(name):
             raise KeyError(name)

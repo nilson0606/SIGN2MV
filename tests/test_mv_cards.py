@@ -1331,3 +1331,77 @@ def test_gemini_expanded_worlds_and_single_mv_diversity():
 
 
 
+
+
+def _diff(a, b) -> float:
+    """Mean difference of two pictures per channel (0..255), on a small copy."""
+    sa, sb = a.resize((192, 108)).tobytes(), b.resize((192, 108)).tobytes()
+    return sum(abs(x - y) for x, y in zip(sa, sb)) / len(sa)
+
+
+def test_claude_svg_is_the_same_card_painted_in_svg():
+    """[2026-12-07] 極簡_claude・SVG: every card of 極簡_claude (all places, lights, weathers, people, things and
+    shots, the simple and the standard and premium grades) drawn in SVG: the same picture (close to the Pillow
+    one, never exactly it), the same every time, in every tone."""
+    import time
+    from app.mvstudio import card_claude_svg
+    wd = cardworld.make_world(3)
+    lights, weathers = list(cardworld.LIGHTS), cardworld.WEATHERS
+    specs = [cardworld.card(p, lights[i % 7], weathers[i % 4], "duo_sit" if i % 2 else "solo_front", "none", cardworld.FRAMES[i % 3], "c", 0)
+             for i, p in enumerate(cardworld.PLACES)]
+    specs += [cardworld.card("park", lights[i % 7], "clear", s, "none", cardworld.FRAMES[i % 3], cardworld.POSES[i % 3], i % 2)
+              for i, s in enumerate(cardworld.SUBJECTS)]
+    specs += [cardworld.card("meadow", "night" if i % 2 else "day", "clear", "solo_front", p, "mid", "c", 0)
+              for i, p in enumerate(cardworld.PROPS)]
+    took, worst = [], 0.0
+    for sp in specs:
+        t = time.time()
+        b = cards.draw(sp, 0, "fresh", 5, wd, style="claude_svg")
+        took.append(time.time() - t)
+        a = cards.draw(sp, 0, "fresh", 5, wd)
+        assert b.size == (1920, 1080) and b.mode == "RGB" and len(set(b.resize((48, 27)).getdata())) > 20, sp
+        assert a.tobytes() != b.tobytes(), sp                 # painted another way ...
+        d = _diff(a, b)
+        worst = max(worst, d)
+        assert d < 12, (sp, d)                                 # ... but the same picture
+    assert sum(took) / len(took) < 3.0, took                  # about a second a card
+    sp = cardworld.card("street", "night", "rain", "duo_sit", "none", "wide", "c", 0)
+    assert cards.draw(sp, 0, "fresh", 5, wd, style="claude_svg").tobytes() == cards.draw(sp, 0, "fresh", 5, wd, style="claude_svg").tobytes()
+    assert len({cards.draw(sp, 0, t, 5, wd, style="claude_svg").resize((32, 18)).tobytes() for t in ("fresh", "night", "manga")}) == 3
+    # the shots that work on the pixels: out of focus, the reflection in water, a shoulder in front, against the light
+    std = cardworld.make_world(7, "standard")
+    prem = cardworld.make_world(9, "premium")
+    for frame, world in (("still", std), ("hands", std), ("over", std), ("sil", std), ("mirror", prem), ("moon", prem),
+                         ("split", prem), ("window", prem), ("photo", prem), ("globe", prem), ("memory", prem), ("tilt", prem)):
+        sp = cardworld.card("lake", "sunset", "clear", "duo_sit", "none", frame, "c", 0)
+        a, b = cards.draw(sp, 0, "fresh", 5, world), cards.draw(sp, 0, "fresh", 5, world, style="claude_svg")
+        assert b.size == (1920, 1080) and _diff(a, b) < 12, (frame, _diff(a, b))
+    # night lights glow: the SVG card is brighter around the lit windows than the Pillow one
+    sp = cardworld.card("street", "night", "clear", "none", "none", "wide", "c", 0)
+    a, b = cards.draw(sp, 0, "fresh", 5, wd), cards.draw(sp, 0, "fresh", 5, wd, style="claude_svg")
+    assert sum(b.convert("L").getdata()) > sum(a.convert("L").getdata())
+    # a scene of the first cards (before songs had worlds) is drawn as it was
+    first = sorted(cards.SCENES)[0]
+    assert cards.draw(first, 0, "fresh", 5, None, style="claude_svg").tobytes() == cards.draw(first, 0, "fresh", 5, None).tobytes()
+    assert card_claude_svg.available() and "claude_svg" in cards.STYLES and "claude_svg" in cards.SVG_STYLES
+
+
+def test_api_draws_claude_svg_and_keeps_it(client, root, monkeypatch):
+    sid, slug, pdir = _aligned_project(client, root)
+    plan = _post(client, "/api/mv/cards/plan", slug=slug).json()
+    slots = [e["slot"] for e in plan["empty"] if e["slot"].startswith("scene:")]
+    r1 = _post(client, "/api/mv/cards/draw", slug=slug, slot=slots[0], tone="fresh", style="claude_svg")
+    assert r1.status_code == 200 and r1.json()["style"] == "claude_svg"
+    hit = next(c for c in _post(client, "/api/mv/cards/done", slug=slug).json()["cards"] if c["slot"] == slots[0])
+    assert hit["style"] == "claude_svg"
+    r2 = _post(client, "/api/mv/cards/draw", slug=slug, slot=slots[0], tone="night", redraw=True)   # another tone: still SVG
+    assert r2.status_code == 200 and r2.json()["style"] == "claude_svg"
+    if len(slots) > 1:
+        assert _post(client, "/api/mv/cards/draw", slug=slug, slot=slots[1], tone="fresh").json()["style"] == "simple"
+        by_slot = {c["slot"]: c["style"] for c in _post(client, "/api/mv/cards/done", slug=slug).json()["cards"]}
+        assert by_slot[slots[0]] == "claude_svg" and by_slot[slots[1]] == ""
+    # without resvg-py it is refused with the install.bat hint, like the other SVG styles
+    from app.mvstudio import card_gemini_svg
+    monkeypatch.setattr(card_gemini_svg, "resvg_py", None)
+    r3 = _post(client, "/api/mv/cards/draw", slug=slug, slot=slots[0], tone="fresh", style="claude_svg", redraw=True)
+    assert r3.status_code == 503 and "install.bat" in r3.json().get("detail", "")

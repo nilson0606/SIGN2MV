@@ -1127,8 +1127,9 @@
               </select>
               <span id="cardsFollowNote" style="display:none; font-size:12px; color:#fde68a; flex:0 1 auto; white-space:normal;"></span>
               <label for="selCardStyle" style="font-size:12px; color:#f5d0fe; font-weight:600; flex:0 0 auto;">畫風</label>
-              <select id="selCardStyle" onchange="cardStyleChanged(); cardThemeFill(true)" title="九種免顯卡原創畫風，每台電腦都能快速繪製、共用十種色調：極簡_claude（平塗漫畫風）；四種極簡_gemini（Pillow 繪製：現代／古風／可愛／科幻，含16種五官表情）；四種極簡_SVG（向量貝茲曲線＋漸層光暈＋resvg-py 渲染：現代／古風／可愛／科幻）。AI 繪圖：用這台電腦的顯示卡畫（每張約 9 秒），第一次會先下載約 15 GB 的模型；水彩質感，每張圖卡是同一對人物。AI 有四種：「一般」照圖卡的計畫畫、看得到臉；「不露臉」人物都畫成背影、側身或臉轉開；「純風景」只畫場景、光線、天氣和東西，沒有人；「小人物」是風景裡有遠遠的小小人影" style="font-size:12px; padding:3px 6px; width:auto; min-width:0; flex:0 0 auto; border-color:rgba(232,121,249,0.6);">
+              <select id="selCardStyle" onchange="cardStyleChanged(); cardThemeFill(true)" title="十種免顯卡原創畫風，每台電腦都能快速繪製、共用十種色調：極簡_claude（平塗漫畫風）；極簡_claude・SVG（同樣的畫面，用向量畫：線條更平滑、柔和光影，夜景有燈光光暈；每張約 1 秒）；四種極簡_gemini（Pillow 繪製：現代／古風／可愛／科幻，含16種五官表情）；四種極簡_SVG（向量貝茲曲線＋漸層光暈＋resvg-py 渲染：現代／古風／可愛／科幻）。AI 繪圖：用這台電腦的顯示卡畫（每張約 9 秒），第一次會先下載約 15 GB 的模型；水彩質感，每張圖卡是同一對人物。AI 有四種：「一般」照圖卡的計畫畫、看得到臉；「不露臉」人物都畫成背影、側身或臉轉開；「純風景」只畫場景、光線、天氣和東西，沒有人；「小人物」是風景裡有遠遠的小小人影" style="font-size:12px; padding:3px 6px; width:auto; min-width:0; flex:0 0 auto; border-color:rgba(232,121,249,0.6);">
                 <option value="simple">極簡_claude</option>
+                <option value="claude_svg">極簡_claude・SVG</option>
                 <option value="gemini_svg_modern">極簡_SVG・現代（推薦）</option>
                 <option value="gemini_svg_ancient">極簡_SVG・古風（推薦）</option>
                 <option value="gemini_svg_cute">極簡_SVG・可愛（推薦）</option>
@@ -4729,6 +4730,7 @@
     // [2026-11-18] AI 繪圖只有一個模型（FLUX.2 klein 4B；Sana 拿掉了），四種模式差在人物怎麼露面
     const SIMPLE_STYLES = {
       simple: '極簡_claude',
+      claude_svg: '極簡_claude・SVG',
       gemini: '極簡_gemini・現代',
       gemini_ancient: '極簡_gemini・古風',
       gemini_cute: '極簡_gemini・可愛',
@@ -4738,6 +4740,7 @@
       gemini_svg_cute: '極簡_SVG・可愛',
       gemini_svg_scifi: '極簡_SVG・科幻',
     };
+    const isSvgStyle = (v) => v === 'claude_svg' || String(v || '').startsWith('gemini_svg_');   // need resvg-py
     const AI_STYLES = { kplain: 'AI 繪圖・一般', kaway: 'AI 繪圖・不露臉', knone: 'AI 繪圖・純風景', ksmall: 'AI 繪圖・小人物' };
     const AI_MODES = { kplain: { way: 'klein', people: '' }, kaway: { way: 'klein', people: 'away' }, knone: { way: 'klein', people: 'none' }, ksmall: { way: 'klein', people: 'small' } };
     function cardStyle() {      // 'simple', 'gemini', or one of the AI ways
@@ -4841,7 +4844,7 @@
       const style = document.getElementById('selCardStyle'), ai = state.ai || {}, svg = state.svg || { available: true, reason: '' };
       if (style) {
         [...style.options].forEach(opt => {
-          if (opt.value.startsWith('gemini_svg_')) {
+          if (isSvgStyle(opt.value)) {
             if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent;
             opt.disabled = !svg.available;
             opt.textContent = svg.available ? opt.dataset.baseLabel : (SIMPLE_STYLES[opt.value] + '（請重跑 install.bat 啟用）');
@@ -4859,11 +4862,11 @@
           try { want = localStorage.getItem('sign2mv.cardStyle') || 'simple'; } catch (e) { /* private mode */ }
           want = ({ ai: 'kplain', pag: 'kplain', steps: 'kplain', away: 'kaway', none: 'knone', small: 'ksmall',
                     gemini_geo: 'gemini', gemini_mist: 'gemini_ancient', gemini_line: 'gemini_scifi' })[want] || want;   // 舊版記住的畫風對到現在的選項
-          const ok = (AI_STYLES[want] && ai.available) || (want.startsWith('gemini_svg_') ? svg.available : !!SIMPLE_STYLES[want]);
+          const ok = (AI_STYLES[want] && ai.available) || (isSvgStyle(want) ? svg.available : !!SIMPLE_STYLES[want]);
           style.value = ok ? want : 'simple';
           cardStyleChanged();
         }
-        if ((!ai.available && AI_STYLES[style.value]) || (!svg.available && style.value.startsWith('gemini_svg_'))) style.value = 'simple';
+        if ((!ai.available && AI_STYLES[style.value]) || (!svg.available && isSvgStyle(style.value))) style.value = 'simple';
       }
       cardThemeFill(false);
       // an AI card can be drawn again on its own (another picture of the same plan)

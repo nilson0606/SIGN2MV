@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- MV picture cards: a new style, **極簡_claude・SVG** (Simple (Claude · SVG)). The same cards as 極簡_claude (the
+  same places, people, plan and song look), painted as vector shapes and drawn by resvg-py (already installed for
+  the 極簡_SVG styles): smooth gradients for sky, ground and water, soft shading on outlined shapes and round
+  trees, soft glows for the sun, the moon and the rings around them, lit windows and lamps glowing at night, soft
+  shadows. About 0.5–1.5 s a card (極簡_claude: 0.2–0.4 s). `app/mvstudio/card_claude_svg.py`; cardworld paints
+  through a canvas class that can now be swapped. Without resvg-py the option is greyed out like the other SVG
+  styles. Tested in `tests/test_mv_cards.py`.
 - Library, lyric picture: the song title on the lyrics-only picture is bigger (72 px instead of 44 on the 1920×1080
   card), and the title and the subtitle lines each get a colour picker (defaults: the previous grey-blue title and
   white lines; the title colour applies to lyrics only, the line colour to both kinds). The colours are remembered
