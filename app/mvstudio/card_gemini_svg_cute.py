@@ -147,8 +147,13 @@ def _draw_cute_scene(
             else:
                 doc.add(f'<rect x="300" y="95" width="1320" height="545" rx="34" fill="{sky_g}" stroke="#fffaf4" stroke-width="16"/>')
                 doc.add(f'<line x1="960" y1="95" x2="960" y2="640" stroke="#fffaf4" stroke-width="10"/>')
+                doc.add(f'<rect x="355" y="592" width="42" height="50" rx="8" fill="#e09270"/><circle cx="376" cy="575" r="24" fill="#82c496"/>')
+                doc.add(f'<circle cx="1540" cy="585" r="14" fill="{S.hx(acc)}"/><circle cx="1540" cy="585" r="5" fill="#fff4a8"/>')
             # Cute pennant garland
             doc.add(f'<path d="M320,135 Q960,210 1600,135" fill="none" stroke="{S.hx(acc)}" stroke-width="4"/>')
+            for ix_p, px_p in enumerate(range(420, 1520, 180)):
+                py_p = 148 + 56 * math.sin(math.pi * (px_p - 320) / 1280.0)
+                doc.add(f'<polygon points="{px_p - 16},{py_p:.1f} {px_p + 16},{py_p:.1f} {px_p},{py_p + 26:.1f}" fill="{S.hx(acc if ix_p % 2 == 0 else glow)}" opacity="0.88"/>')
         doc.add(f'<rect x="0" y="{ground - 20:.1f}" width="{W}" height="{H - ground + 20:.1f}" fill="{S.hx(S.mix(mid, (238, 220, 198), 0.5))}"/>')
         return ground, orb_xy, orb_r
 
@@ -162,7 +167,6 @@ def _draw_cute_scene(
             wx = 260 + (wy * 37) % 1100
             doc.add(f'<path d="M{wx},{wy} Q{wx + 45},{wy - 8} {wx + 90},{wy}" fill="none" stroke="#fffdf8" stroke-width="3" opacity="0.48" stroke-linecap="round"/>')
         if sub == "boardwalk":
-            # Seaside pastel Ferris wheel & bunting garlands
             doc.add(f'<circle cx="340" cy="465" r="128" fill="none" stroke="{S.hx(acc)}" stroke-width="8" opacity="0.72"/>')
             for a in range(0, 360, 45):
                 gx = 340 + 128 * math.cos(math.radians(a))
@@ -172,12 +176,17 @@ def _draw_cute_scene(
             doc.add(f'<path d="M220,685 Q960,555 1700,685 L1700,720 Q960,605 220,720 Z" fill="#fff7ee"/>')
             doc.add(f'<path d="M220,665 Q960,535 1700,665" fill="none" stroke="{S.hx(acc)}" stroke-width="6"/>')
         elif sub == "coast":
-            # Striped pastel lighthouse & sailboat
             lx = 260 if v != 1 else 1660
             doc.add(f'<polygon points="{lx - 26},630 {lx - 14},435 {lx + 14},435 {lx + 26},630" fill="#fffaf4"/>')
             doc.add(f'<rect x="{lx - 20}" y="515" width="40" height="24" fill="{S.hx(acc)}"/>')
             doc.glow(lx, 425, 65, glow, 0.85)
             doc.add(f'<circle cx="{lx}" cy="425" r="14" fill="{S.hx(glow)}"/>')
+        # Cute little pastel sailboat & gulls
+        sbx = 1490 if v != 1 else 430
+        doc.add(f'<path d="M{sbx - 36},622 L{sbx + 36},622 L{sbx + 24},638 L{sbx - 24},638 Z" fill="#fff8f0"/>')
+        doc.add(f'<polygon points="{sbx - 4},620 {sbx - 4},555 {sbx + 30},614" fill="{S.hx(acc)}"/>')
+        for gx_c, gy_c in ((680, 310), (740, 290)):
+            doc.add(f'<path d="M{gx_c - 14},{gy_c} Q{gx_c - 6},{gy_c - 9} {gx_c},{gy_c - 2} Q{gx_c + 6},{gy_c - 9} {gx_c + 14},{gy_c}" fill="none" stroke="{S.hx(near)}" stroke-width="2.6" stroke-linecap="round"/>')
 
     # Soft rolling pastel hills
     doc.add(f'<path d="M-20,{ground + 20} C340,560 660,565 960,635 C1280,555 1620,560 1940,630 L1940,{ground + 30} Z" fill="{S.hx(far)}" opacity="0.92"/>')
@@ -207,6 +216,11 @@ def _draw_cute_scene(
         else:
             for cx, sc_c, ccol in ((240, 1.0, acc), (445, 0.85, (156, 212, 224)), (1450, 0.92, (252, 214, 146)), (1670, 1.05, (210, 186, 238))):
                 _draw_cute_cottage(doc, cx, 675, sc_c, ccol, glow)
+            # Cute warm streetlamp & red storybook mailbox
+            doc.add(f'<rect x="615" y="545" width="10" height="145" rx="4" fill="#fffaf4"/>')
+            doc.glow(620, 540, 36, glow, 0.72)
+            doc.add(f'<circle cx="620" cy="540" r="14" fill="{S.hx(glow)}"/>')
+            doc.add(f'<rect x="1310" y="618" width="28" height="42" rx="10" fill="{S.hx(acc)}"/><rect x="1320" y="655" width="8" height="35" fill="#fffaf4"/>')
     elif family == "snow":
         if sub == "town":
             for cx, sc_c in ((240, 1.0), (455, 0.82), (1655, 0.96)):
@@ -214,6 +228,8 @@ def _draw_cute_scene(
         else:
             # Cute scarfed snowman + frosted evergreens
             sx = 280 if v != 1 else 1640
+            for ex_p in (160, 1740):
+                doc.add(f'<polygon points="{ex_p},515 {ex_p - 44},690 {ex_p + 44},690" fill="{S.hx(mid)}"/><polygon points="{ex_p},515 {ex_p - 24},595 {ex_p + 24},595" fill="#ffffff"/>')
             doc.add(f'<ellipse cx="{sx}" cy="745" rx="42" ry="36" fill="#ffffff"/>')
             doc.add(f'<ellipse cx="{sx}" cy="692" rx="28" ry="26" fill="#ffffff"/>')
             doc.add(f'<rect x="{sx - 22}" y="712" width="44" height="12" rx="5" fill="{S.hx(acc)}"/>')
@@ -233,11 +249,15 @@ def _draw_cute_scene(
                 doc.add(f'<line x1="{bx}" y1="795" x2="{bx + r.uniform(-18, 18):.1f}" y2="85" stroke="{S.hx(near)}" stroke-width="14" opacity="0.82"/>')
         else:
             _draw_cute_cottage(doc, 240 if v != 1 else 1680, 650, 1.0, acc, glow)
+            tx_t = 1660 if v != 1 else 260
+            doc.add(f'<rect x="{tx_t - 14}" y="535" width="28" height="130" rx="6" fill="#9a725c"/>')
+            doc.add(f'<circle cx="{tx_t}" cy="515" r="78" fill="{S.hx(mid)}"/>')
+            doc.add(f'<circle cx="{tx_t - 45}" cy="540" r="52" fill="{S.hx(near)}" opacity="0.85"/>')
 
     fg_g = doc.lin_grad([(0.0, mid if family != "snow" else (246, 250, 255), 1.0), (1.0, near if family != "snow" else (216, 228, 246), 1.0)])
     doc.add(f'<path d="M-20,{ground + 12:.1f} Q480,{ground - 36:.1f} 960,{ground - 12:.1f} Q1440,{ground + 12:.1f} 1940,{ground - 22:.1f} L1940,{H} L-20,{H} Z" fill="{fg_g}"/>')
     if family in ("garden", "mountain"):
-        for _ in range(18):
+        for _ in range(22):
             fx, fy = r.uniform(40, W - 40), r.uniform(ground + 16, H - 45)
             doc.add(f'<circle cx="{fx:.1f}" cy="{fy:.1f}" r="6.5" fill="#fffaf4" opacity="0.88"/>')
             doc.add(f'<circle cx="{fx:.1f}" cy="{fy:.1f}" r="2.8" fill="#ffd26e"/>')
@@ -257,6 +277,8 @@ def _draw_cute_person(
     seed: int,
     sil: bool = False,
     prop: str = "none",
+    lean_dir: int = 0,
+    is_close: bool = False,
 ) -> None:
     scale_role = {"child": 0.70, "father": 1.04, "mother": 0.96, "grandma": 0.90, "grandpa": 0.92}.get(role, 1.0)
     h *= scale_role
@@ -264,68 +286,108 @@ def _draw_cute_person(
     r = h * 0.125
     sit_shift = h * 0.16 if pose == "sit" else (-h * 0.08 if pose == "jump" else 0.0)
     fy = foot_y + sit_shift
+    lean_x = lean_dir * (r * (0.38 if pose == "hug" else (0.24 if pose == "lean" else 0.0)))
     leg_top = fy - h * 0.34
     torso_top = fy - h * 0.62
+    head_cx = cx + lean_x
     head_cy = torso_top - r * 1.18
 
     is_fem = role in ("girl", "mother", "grandma")
     prng = random.Random((seed & 0xFFFF) + (17 if is_fem else 31))
     hair_col = prng.choice(CUTE_HAIR) if role not in ("grandma", "grandpa") else (206, 208, 220)
     wear_col = prng.choice(CUTE_WEAR)
+    hair_style = prng.choice(("twin", "bob", "long", "ponytail")) if is_fem else "short"
     skin_top, skin_bot = (255, 232, 218), (246, 208, 190)
     if sil:
         hair_col = wear_col = skin_top = skin_bot = pal["near"]
 
     doc.add("<g>")
-    # Back hair / twin tails for cute persona
+    # Back hair for cute persona
     if is_fem:
-        doc.add(f'<ellipse cx="{cx:.1f}" cy="{head_cy + r*0.55:.1f}" rx="{r*1.25:.1f}" ry="{r*1.35:.1f}" fill="{S.hx(hair_col)}"/>')
-        doc.add(f'<circle cx="{cx - r*1.12:.1f}" cy="{head_cy + r*0.75:.1f}" r="{r*0.42:.1f}" fill="{S.hx(hair_col)}"/>')
-        doc.add(f'<circle cx="{cx + r*1.12:.1f}" cy="{head_cy + r*0.75:.1f}" r="{r*0.42:.1f}" fill="{S.hx(hair_col)}"/>')
+        doc.add(f'<ellipse cx="{head_cx:.1f}" cy="{head_cy + r*0.55:.1f}" rx="{r*1.25:.1f}" ry="{r*1.35:.1f}" fill="{S.hx(hair_col)}"/>')
+        if hair_style == "twin":
+            doc.add(f'<circle cx="{head_cx - r*1.12:.1f}" cy="{head_cy + r*0.75:.1f}" r="{r*0.42:.1f}" fill="{S.hx(hair_col)}"/>')
+            doc.add(f'<circle cx="{head_cx + r*1.12:.1f}" cy="{head_cy + r*0.75:.1f}" r="{r*0.42:.1f}" fill="{S.hx(hair_col)}"/>')
+        elif hair_style == "ponytail":
+            doc.add(f'<ellipse cx="{head_cx + r*1.16:.1f}" cy="{head_cy + r*0.65:.1f}" rx="{r*0.36:.1f}" ry="{r*0.82:.1f}" fill="{S.hx(hair_col)}"/>')
 
     # Short boots & legs
-    doc.add(f'<rect x="{cx - r*0.65:.1f}" y="{leg_top:.1f}" width="{r*0.42:.1f}" height="{fy - leg_top:.1f}" rx="6" fill="{S.hx(skin_bot if is_fem else (92, 98, 128))}"/>')
-    doc.add(f'<rect x="{cx + r*0.23:.1f}" y="{leg_top:.1f}" width="{r*0.42:.1f}" height="{fy - leg_top:.1f}" rx="6" fill="{S.hx(skin_bot if is_fem else (92, 98, 128))}"/>')
-    doc.add(f'<ellipse cx="{cx - r*0.46:.1f}" cy="{fy:.1f}" rx="{r*0.46:.1f}" ry="{r*0.24:.1f}" fill="#fff8f2"/>')
-    doc.add(f'<ellipse cx="{cx + r*0.46:.1f}" cy="{fy:.1f}" rx="{r*0.46:.1f}" ry="{r*0.24:.1f}" fill="#fff8f2"/>')
+    stride = r * 0.25 if pose == "walk" else 0.0
+    doc.add(f'<rect x="{cx - r*0.65 - stride:.1f}" y="{leg_top:.1f}" width="{r*0.42:.1f}" height="{fy - leg_top:.1f}" rx="6" fill="{S.hx(skin_bot if is_fem else (92, 98, 128))}"/>')
+    doc.add(f'<rect x="{cx + r*0.23 + stride:.1f}" y="{leg_top:.1f}" width="{r*0.42:.1f}" height="{fy - leg_top:.1f}" rx="6" fill="{S.hx(skin_bot if is_fem else (92, 98, 128))}"/>')
+    doc.add(f'<ellipse cx="{cx - r*0.46 - stride:.1f}" cy="{fy:.1f}" rx="{r*0.46:.1f}" ry="{r*0.24:.1f}" fill="#fff8f2"/>')
+    doc.add(f'<ellipse cx="{cx + r*0.46 + stride:.1f}" cy="{fy:.1f}" rx="{r*0.46:.1f}" ry="{r*0.24:.1f}" fill="#fff8f2"/>')
 
     # Soft rounded storybook dress / cozy sweater tunic
     wg = doc.lin_grad([(0.0, wear_col, 1.0), (1.0, S.mix(wear_col, (90, 72, 110), 0.25), 1.0)])
     bot_w = r * (1.72 if is_fem else 1.25)
-    doc.add(f'<path d="M{cx - r*1.12:.1f},{torso_top + r*0.18:.1f} C{cx - r*0.75:.1f},{torso_top - r*0.04:.1f} {cx + r*0.75:.1f},{torso_top - r*0.04:.1f} {cx + r*1.12:.1f},{torso_top + r*0.18:.1f} L{cx + bot_w:.1f},{leg_top + r*0.35:.1f} Q{cx:.1f},{leg_top + r*0.55:.1f} {cx - bot_w:.1f},{leg_top + r*0.35:.1f} Z" fill="{wg}"/>')
-    # Cozy rounded Peter Pan collar
+    doc.add(f'<path d="M{head_cx - r*1.12:.1f},{torso_top + r*0.18:.1f} C{head_cx - r*0.75:.1f},{torso_top - r*0.04:.1f} {head_cx + r*0.75:.1f},{torso_top - r*0.04:.1f} {head_cx + r*1.12:.1f},{torso_top + r*0.18:.1f} L{cx + bot_w:.1f},{leg_top + r*0.35:.1f} Q{cx:.1f},{leg_top + r*0.55:.1f} {cx - bot_w:.1f},{leg_top + r*0.35:.1f} Z" fill="{wg}"/>')
     if not sil:
-        doc.add(f'<ellipse cx="{cx - r*0.32:.1f}" cy="{torso_top + r*0.22:.1f}" rx="{r*0.36:.1f}" ry="{r*0.18:.1f}" fill="#fffbf5"/>')
-        doc.add(f'<ellipse cx="{cx + r*0.32:.1f}" cy="{torso_top + r*0.22:.1f}" rx="{r*0.36:.1f}" ry="{r*0.18:.1f}" fill="#fffbf5"/>')
+        doc.add(f'<ellipse cx="{head_cx - r*0.32:.1f}" cy="{torso_top + r*0.22:.1f}" rx="{r*0.36:.1f}" ry="{r*0.18:.1f}" fill="#fffbf5"/>')
+        doc.add(f'<ellipse cx="{head_cx + r*0.32:.1f}" cy="{torso_top + r*0.22:.1f}" rx="{r*0.36:.1f}" ry="{r*0.18:.1f}" fill="#fffbf5"/>')
 
-    # Arms + held pastel umbrella / coffee
+    # Expressive chibi arms & held props for all poses
+    arm_w = max(7.0, r * 0.44)
+    sh_l = (head_cx - r * 1.02, torso_top + r * 0.42)
+    sh_r = (head_cx + r * 1.02, torso_top + r * 0.42)
+    def _carm(sh, el, ha):
+        doc.add(f'<path d="M{sh[0]:.1f},{sh[1]:.1f} Q{el[0]:.1f},{el[1]:.1f} {ha[0]:.1f},{ha[1]:.1f}" fill="none" stroke="{wg}" stroke-width="{arm_w:.1f}" stroke-linecap="round"/>')
+        doc.add(f'<circle cx="{ha[0]:.1f}" cy="{ha[1]:.1f}" r="{r*0.22:.1f}" fill="{S.hx(skin_top)}"/>')
+
     if (pose == "umbrella" or prop == "umbrella") and not sil:
         uy = head_cy - r * 2.15
-        doc.add(f'<line x1="{cx + r*0.3:.1f}" y1="{torso_top + r*1.2:.1f}" x2="{cx + r*0.3:.1f}" y2="{uy - r*0.8:.1f}" stroke="#9a7b6c" stroke-width="{max(2.5, r*0.11):.1f}" stroke-linecap="round"/>')
-        doc.add(f'<path d="M{cx - r*3.3:.1f},{uy:.1f} C{cx - r*2.3:.1f},{uy - r*2.0:.1f} {cx + r*2.9:.1f},{uy - r*2.0:.1f} {cx + r*3.9:.1f},{uy:.1f} Q{cx + r*0.3:.1f},{uy - r*0.3:.1f} {cx - r*3.3:.1f},{uy:.1f} Z" fill="{S.hx(pal["acc"])}" opacity="0.92"/>')
+        _carm(sh_r, (head_cx + r * 1.25, torso_top + r * 1.0), (head_cx + r * 0.45, torso_top + r * 1.25))
+        _carm(sh_l, (cx - r * 1.35, torso_top + r * 1.15), (cx - r * 1.18, torso_top + r * 1.85))
+        doc.add(f'<line x1="{head_cx + r*0.3:.1f}" y1="{torso_top + r*1.2:.1f}" x2="{head_cx + r*0.3:.1f}" y2="{uy - r*0.8:.1f}" stroke="#9a7b6c" stroke-width="{max(2.5, r*0.11):.1f}" stroke-linecap="round"/>')
+        doc.add(f'<path d="M{head_cx - r*3.3:.1f},{uy:.1f} C{head_cx - r*2.3:.1f},{uy - r*2.0:.1f} {head_cx + r*2.9:.1f},{uy - r*2.0:.1f} {head_cx + r*3.9:.1f},{uy:.1f} Q{head_cx + r*0.3:.1f},{uy - r*0.3:.1f} {head_cx - r*3.3:.1f},{uy:.1f} Z" fill="{S.hx(pal["acc"])}" opacity="0.92"/>')
     elif prop in ("coffee", "tea") and not sil and not back:
+        _carm(sh_r, (cx + r * 1.4, torso_top + r * 1.1), (cx + r * 0.95, torso_top + r * 1.45))
+        _carm(sh_l, (cx - r * 1.35, torso_top + r * 1.15), (cx - r * 1.18, torso_top + r * 1.85))
         S.draw_held_coffee_cup(doc, cx + (r * 0.9 if is_fem else -r * 0.9), torso_top + r * 1.45)
+    elif pose in ("dance", "jump") and not is_close:
+        _carm(sh_l, (head_cx - r * 1.6, torso_top - r * 0.1), (head_cx - r * 1.9, torso_top - r * 0.85))
+        _carm(sh_r, (head_cx + r * 1.6, torso_top - r * 0.1), (head_cx + r * 1.9, torso_top - r * 0.85))
+    elif pose == "wave" and not is_close:
+        _carm(sh_l, (cx - r * 1.35, torso_top + r * 1.15), (cx - r * 1.18, torso_top + r * 1.85))
+        _carm(sh_r, (head_cx + r * 1.75, torso_top - r * 0.1), (head_cx + r * 1.55, torso_top - r * 0.95))
+    elif pose == "hug" and lean_dir != 0:
+        _carm(sh_r if lean_dir > 0 else sh_l, (cx + lean_dir * r * 1.5, torso_top + r * 0.9), (cx + lean_dir * r * 1.85, torso_top + r * 0.7))
+        _carm(sh_l if lean_dir > 0 else sh_r, (cx - lean_dir * r * 1.1, torso_top + r * 1.2), (cx + lean_dir * r * 0.75, torso_top + r * 1.4))
+    elif pose == "hands" and lean_dir != 0:
+        _carm(sh_r if lean_dir > 0 else sh_l, (cx + lean_dir * r * 1.25, torso_top + r * 1.25), (cx + lean_dir * r * 1.38, torso_top + r * 1.75))
+        _carm(sh_l if lean_dir > 0 else sh_r, (cx - lean_dir * r * 1.35, torso_top + r * 1.15), (cx - lean_dir * r * 1.18, torso_top + r * 1.85))
+    elif pose == "pray" and not is_close:
+        _carm(sh_l, (cx - r * 1.15, torso_top + r * 1.1), (cx - r * 0.12, torso_top + r * 0.95))
+        _carm(sh_r, (cx + r * 1.15, torso_top + r * 1.1), (cx + r * 0.12, torso_top + r * 0.95))
+    elif pose == "think" and not is_close:
+        _carm(sh_l, (cx - r * 1.35, torso_top + r * 1.15), (cx - r * 1.18, torso_top + r * 1.85))
+        _carm(sh_r, (cx + r * 1.35, torso_top + r * 0.9), (head_cx + r * 0.45, head_cy + r * 0.8))
+    elif pose == "give":
+        _carm(sh_l, (cx - r * 1.35, torso_top + r * 1.15), (cx - r * 1.18, torso_top + r * 1.85))
+        _carm(sh_r, (cx + r * 1.45, torso_top + r * 0.9), (cx + r * 1.8, torso_top + r * 1.15))
+    else:
+        _carm(sh_l, (cx - r * 1.35, torso_top + r * 1.15), (cx - r * 1.18, torso_top + r * 1.85))
+        _carm(sh_r, (cx + r * 1.35, torso_top + r * 1.15), (cx + r * 1.18, torso_top + r * 1.85))
 
     # Seamless neck overlapping collarbone & head
-    doc.add(f'<path d="M{cx - r*0.28:.1f},{head_cy + r*0.52:.1f} L{cx + r*0.28:.1f},{head_cy + r*0.52:.1f} L{cx + r*0.34:.1f},{torso_top + r*0.38:.1f} L{cx - r*0.34:.1f},{torso_top + r*0.38:.1f} Z" fill="{S.hx(skin_bot)}"/>')
+    doc.add(f'<path d="M{head_cx - r*0.28:.1f},{head_cy + r*0.52:.1f} L{head_cx + r*0.28:.1f},{head_cy + r*0.52:.1f} L{head_cx + r*0.34:.1f},{torso_top + r*0.38:.1f} L{head_cx - r*0.34:.1f},{torso_top + r*0.38:.1f} Z" fill="{S.hx(skin_bot)}"/>')
 
     if back or sil:
-        doc.add(f'<circle cx="{cx:.1f}" cy="{head_cy:.1f}" r="{r*1.02:.1f}" fill="{S.hx(hair_col)}"/>')
+        doc.add(f'<circle cx="{head_cx:.1f}" cy="{head_cy:.1f}" r="{r*1.02:.1f}" fill="{S.hx(hair_col)}"/>')
     else:
-        S.draw_vector_face(doc, cx, head_cy, r, face, skin_top, skin_bot, style="cute", iris_col=(88, 60, 72))
+        S.draw_vector_face(doc, head_cx, head_cy, r, face, skin_top, skin_bot, style="cute", iris_col=(88, 60, 72))
         doc.add(
-            f'<path d="M{cx - r*1.05:.1f},{head_cy - r*0.05:.1f} '
-            f'C{cx - r*1.12:.1f},{head_cy - r*1.16:.1f} {cx - r*0.4:.1f},{head_cy - r*1.45:.1f} {cx:.1f},{head_cy - r*1.45:.1f} '
-            f'C{cx + r*0.45:.1f},{head_cy - r*1.45:.1f} {cx + r*1.12:.1f},{head_cy - r*1.16:.1f} {cx + r*1.05:.1f},{head_cy - r*0.05:.1f} '
-            f'C{cx + r*0.76:.1f},{head_cy - r*0.42:.1f} {cx + r*0.35:.1f},{head_cy - r*0.45:.1f} {cx:.1f},{head_cy - r*0.18:.1f} '
-            f'C{cx - r*0.35:.1f},{head_cy - r*0.45:.1f} {cx - r*0.76:.1f},{head_cy - r*0.42:.1f} {cx - r*1.05:.1f},{head_cy - r*0.05:.1f} Z" '
+            f'<path d="M{head_cx - r*1.05:.1f},{head_cy - r*0.05:.1f} '
+            f'C{head_cx - r*1.12:.1f},{head_cy - r*1.16:.1f} {head_cx - r*0.4:.1f},{head_cy - r*1.45:.1f} {head_cx:.1f},{head_cy - r*1.45:.1f} '
+            f'C{head_cx + r*0.45:.1f},{head_cy - r*1.45:.1f} {head_cx + r*1.12:.1f},{head_cy - r*1.16:.1f} {head_cx + r*1.05:.1f},{head_cy - r*0.05:.1f} '
+            f'C{head_cx + r*0.76:.1f},{head_cy - r*0.42:.1f} {head_cx + r*0.35:.1f},{head_cy - r*0.45:.1f} {head_cx:.1f},{head_cy - r*0.18:.1f} '
+            f'C{head_cx - r*0.35:.1f},{head_cy - r*0.45:.1f} {head_cx - r*0.76:.1f},{head_cy - r*0.42:.1f} {head_cx - r*1.05:.1f},{head_cy - r*0.05:.1f} Z" '
             f'fill="{S.hx(hair_col)}"/>'
         )
-        # Cute beret or hair ribbon accent
         if is_fem:
-            doc.add(f'<circle cx="{cx + r*0.86:.1f}" cy="{head_cy - r*0.86:.1f}" r="{r*0.22:.1f}" fill="{S.hx(pal["acc"])}"/>')
+            doc.add(f'<circle cx="{head_cx + r*0.86:.1f}" cy="{head_cy - r*0.86:.1f}" r="{r*0.22:.1f}" fill="{S.hx(pal["acc"])}"/>')
         else:
-            doc.add(f'<ellipse cx="{cx + r*0.1:.1f}" cy="{head_cy - r*1.18:.1f}" rx="{r*0.86:.1f}" ry="{r*0.32:.1f}" fill="{S.hx(wear_col)}"/>')
+            doc.add(f'<ellipse cx="{head_cx + r*0.1:.1f}" cy="{head_cy - r*1.18:.1f}" rx="{r*0.86:.1f}" ry="{r*0.32:.1f}" fill="{S.hx(wear_col)}"/>')
     doc.add("</g>")
 
 
@@ -369,6 +431,7 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look:
         S.draw_vector_landmark(doc, info["landmark"], pos, info["view"], 625.0 if family == "water" else ground - 165.0,
                                pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "cute")
     S.draw_vector_foreground(doc, info["front"], ground, pal["near"], pal["acc"], pal["glow"], "cute", r_sc)
+    S.draw_ambient_enrichment(doc, "cute", family, light, ground, pal["near"], pal["mid"], pal["acc"], pal["glow"], r_sc, frame, info["front"])
 
     roles = G.resolve_cast_roles(info["subject"], frame, info["who"], seed)
     cast_seed = G.song_cast_seed(world, seed)
@@ -376,18 +439,29 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look:
     back = G.is_back_view(info["subject"], frame)
     sil = frame in ("moon", "sil")
 
-    if frame != "still" and roles:
+    if frame == "still":
+        S.draw_still_life_stage(doc, "cute", ground, pal["near"], pal["mid"], pal["acc"], pal["glow"], info["prop"])
+    elif roles:
         fig_h = 250.0 if frame == "far" else (610.0 if frame == "close" else 365.0)
         foot_y = ground + (295.0 if frame == "close" else (120.0 if frame == "mid" else 28.0))
+        if pose == "sit" and frame not in ("close", "far"):
+            bench_w = 340.0 if len(roles) == 2 else 210.0
+            S.draw_sitting_bench(doc, ref_x, foot_y + fig_h * 0.16, bench_w, "cute", pal["near"], pal["acc"], pal["glow"])
         if len(roles) == 2:
-            gap = 104.0 if pose == "hug" else (240.0 if pose == "apart" else 148.0)
+            gap = 100.0 if pose == "hug" else (240.0 if pose == "apart" else (112.0 if pose in ("hands", "lean") else 148.0))
+            if pose == "hands" and not sil:
+                doc.glow(ref_x, foot_y - fig_h * 0.42, 46, pal["glow"], 0.48)
             for idx, rl in enumerate(roles):
                 px = ref_x + (-gap * 0.5 if idx == 0 else gap * 0.5)
-                _draw_cute_person(doc, px, foot_y, fig_h, rl, pose, info["face"], back, pal, cast_seed + idx * 9, sil, info["prop"])
+                ld = (1 if idx == 0 else -1) if pose in ("hug", "hands", "lean") else 0
+                _draw_cute_person(doc, px, foot_y, fig_h, rl, pose, info["face"], back, pal, cast_seed + idx * 9, sil, info["prop"], lean_dir=ld, is_close=(frame == "close"))
         else:
-            _draw_cute_person(doc, ref_x, foot_y, fig_h, roles[0], pose, info["face"], back, pal, cast_seed, sil, info["prop"])
+            _draw_cute_person(doc, ref_x, foot_y, fig_h, roles[0], pose, info["face"], back, pal, cast_seed, sil, info["prop"], is_close=(frame == "close"))
+
+    if frame == "over":
+        S.draw_over_shoulder_foreground(doc, ref_x, pal["near"], pal["glow"])
 
     S.draw_vector_weather(doc, info["weather"], family, pal["glow"], pal["sky"][0][1], r_sc)
     S.draw_vector_props(doc, info["prop"], info, ground, ref_x, orb_xy, orb_r, pal["acc"], pal["glow"], pal["near"], "cute", r_sc, has_people=bool(roles and frame != "still"))
 
-    return S.finish_svg_card(doc, info, "cute", pal["near"], (255, 248, 240), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed)
+    return S.finish_svg_card(doc, info, "cute", pal["near"], (255, 248, 240), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed, water_col=pal["water"])

@@ -170,6 +170,10 @@ def _draw_ancient_scene(
         doc.glow(380, 265, 85, glow, 0.72)
         doc.add(f'<line x1="380" y1="0" x2="380" y2="235" stroke="{S.hx(near)}" stroke-width="3.5"/>')
         doc.add(f'<ellipse cx="380" cy="260" rx="20" ry="26" fill="{S.hx(acc)}" stroke="{S.hx(near)}" stroke-width="2"/>')
+        # Indoor tea table with porcelain teapot & celadon incense burner on sill
+        doc.add(f'<rect x="1320" y="688" width="220" height="14" rx="3" fill="{S.hx(near)}"/>')
+        doc.add(f'<ellipse cx="1410" cy="672" rx="22" ry="15" fill="{S.hx(pal["jade"])}"/><circle cx="1410" cy="656" r="6" fill="{S.hx(pal["ivory"])}"/>')
+        doc.add(f'<ellipse cx="1475" cy="679" rx="11" ry="8" fill="{S.hx(pal["ivory"])}"/>')
         doc.add(f'<rect x="0" y="{ground - 25:.1f}" width="{W}" height="{H - ground + 25:.1f}" fill="{S.hx(near)}"/>')
         return ground, orb_xy, orb_r
 
@@ -272,22 +276,28 @@ def _draw_ancient_scene(
             for ty, amp in ((645, 22), (700, 28), (755, 32)):
                 doc.add(f'<path d="M-20,{ty + 14} Q480,{ty - amp} 960,{ty} Q1440,{ty + amp} 1940,{ty - 12} L1940,870 L-20,870 Z" fill="{S.hx(S.mix(mid, glow, 0.18))}" stroke="{S.hx(near)}" stroke-width="2" opacity="0.86"/>')
         else:
-            # Pine cliff ridge & cranes
+            # Pine cliff ridge, ancient pavilion & flying cranes
             doc.add(f'<line x1="1580" y1="845" x2="1440" y2="545" stroke="{S.hx(near)}" stroke-width="11"/>')
             for dx, dy, rx in ((-65, -15, 74), (25, -42, 84), (88, -10, 64)):
                 doc.add(f'<ellipse cx="{1440 + dx}" cy="{545 + dy}" rx="{rx}" ry="24" fill="{S.hx(mid)}"/>')
             _draw_ancient_pavilion(doc, 330, 675, 0.96, near, acc, glow)
+            for cx_cr, cy_cr in ((760, 245), (845, 215), (925, 258)):
+                doc.add(f'<path d="M{cx_cr - 26},{cy_cr + 6} Q{cx_cr - 10},{cy_cr - 12} {cx_cr},{cy_cr} Q{cx_cr + 10},{cy_cr - 12} {cx_cr + 26},{cy_cr + 6}" fill="none" stroke="{S.hx(near)}" stroke-width="2.6" opacity="0.72" stroke-linecap="round"/>')
     elif family == "garden" and sub == "bamboo":
         for bx in (135, 215, 295, 1615, 1705, 1795):
             lean = r.uniform(-24, 24)
             doc.add(f'<line x1="{bx}" y1="0" x2="{bx + lean:.1f}" y2="{ground + 20:.1f}" stroke="{S.hx(mid)}" stroke-width="{r.uniform(10, 16):.1f}" opacity="0.82"/>')
+            for ny_b in (220, 410, 600):
+                tx_b = bx + lean * (1.0 - ny_b / ground)
+                doc.add(f'<line x1="{tx_b - 9:.1f}" y1="{ny_b}" x2="{tx_b + 9:.1f}" y2="{ny_b}" stroke="{S.hx(near)}" stroke-width="2.6" opacity="0.75"/>')
+                doc.add(f'<ellipse cx="{tx_b + 22:.1f}" cy="{ny_b - 10}" rx="18" ry="5" transform="rotate(-18 {tx_b + 22:.1f} {ny_b - 10})" fill="{S.hx(pal["jade"])}" opacity="0.85"/>')
     elif family == "garden" and sub == "blossom":
         for side in (-1, 1):
             x0 = 0.0 if side < 0 else float(W)
             dx = 1.0 if side < 0 else -1.0
             doc.add(f'<path d="M{x0},260 Q{x0 + dx * 220},205 {x0 + dx * 430},245" fill="none" stroke="{S.hx(near)}" stroke-width="11"/>')
             for px, py in ((x0 + dx * 180, 200), (x0 + dx * 310, 220), (x0 + dx * 410, 242)):
-                for _ in range(5):
+                for _ in range(6):
                     doc.add(f'<ellipse cx="{px + r.uniform(-45, 45):.1f}" cy="{py + r.uniform(-32, 32):.1f}" rx="{r.uniform(11, 18):.1f}" ry="{r.uniform(10, 16):.1f}" fill="#f7a8be" opacity="0.88"/>')
     elif family == "garden" and sub == "autumn":
         for tx, col in ((220, acc), (400, glow), (1520, glow), (1700, acc)):
@@ -295,20 +305,28 @@ def _draw_ancient_scene(
             for dx, dy, rad in ((0, 0, 90), (-58, 28, 65), (60, 24, 68)):
                 doc.add(f'<ellipse cx="{tx + dx}" cy="{480 + dy}" rx="{rad}" ry="{rad * 0.72:.1f}" fill="{S.hx(col)}" opacity="0.86"/>')
     elif family == "garden":
-        # Suzhou white courtyard Moon Gate wall (園林月洞門)
+        # Suzhou white courtyard Moon Gate wall (園林月洞門) + stone lantern & bamboo
         gx = 420 if (orb_xy and orb_xy[0] > 960) else 1500
         doc.add(f'<rect x="{gx - 205}" y="565" width="410" height="290" fill="{S.hx(pal["ivory"])}" stroke="{S.hx(mid)}" stroke-width="3" opacity="0.92"/>')
         doc.add(f'<polygon points="{gx - 225},565 {gx + 225},565 {gx + 205},538 {gx - 205},538" fill="{S.hx(near)}"/>')
         doc.add(f'<circle cx="{gx}" cy="710" r="108" fill="{S.hx(S.mix(far, pal["ivory"], 0.35))}" stroke="{S.hx(near)}" stroke-width="5"/>')
+        lx_s = 1520 if gx < 960 else 400
+        doc.add(f'<rect x="{lx_s - 12}" y="730" width="24" height="120" fill="{S.hx(near)}"/>')
+        doc.glow(lx_s, 706, 56, glow, 0.74)
+        doc.add(f'<rect x="{lx_s - 18}" y="688" width="36" height="40" rx="4" fill="{S.hx(glow)}"/>')
+        doc.add(f'<polygon points="{lx_s - 34},688 {lx_s},658 {lx_s + 34},688" fill="{S.hx(near)}"/>')
     elif family == "snow":
         if sub == "town":
-            # Crimson palace walls draped in white snow (雪落紅牆)
+            # Crimson palace walls draped in white snow (雪落紅牆) + palace lantern
             doc.add(f'<rect x="0" y="610" width="560" height="260" fill="{S.hx(acc)}" opacity="0.88"/>')
             doc.add(f'<rect x="1360" y="595" width="560" height="275" fill="{S.hx(acc)}" opacity="0.88"/>')
             doc.add('<rect x="-15" y="582" width="590" height="28" rx="10" fill="#f7f9ff" opacity="0.94"/>')
             doc.add('<rect x="1345" y="568" width="590" height="28" rx="10" fill="#f7f9ff" opacity="0.94"/>')
+            doc.glow(490, 665, 58, glow, 0.72)
+            doc.add(f'<ellipse cx="490" cy="665" rx="16" ry="22" fill="{S.hx(glow)}"/>')
         else:
             doc.add(f'<rect x="0" y="720" width="{W}" height="360" fill="#dbe3ec" opacity="0.82"/>')
+            doc.add(f'<path d="M180,855 L260,575 L340,855 Z M1580,855 L1665,555 L1750,855 Z" fill="{S.hx(mid)}"/>')
     else:
         doc.add(f'<path d="M-20,760 Q480,715 960,745 Q1440,775 1940,730 L1940,{H} L-20,{H} Z" fill="{S.hx(mid)}" opacity="0.85"/>')
 
@@ -333,18 +351,23 @@ def _draw_ancient_person(
     seed: int,
     sil: bool = False,
     prop: str = "none",
+    lean_dir: int = 0,
+    is_close: bool = False,
 ) -> None:
     scale_role = {"child": 0.68, "father": 1.06, "mother": 0.96, "grandma": 0.90, "grandpa": 0.93}.get(role, 1.0)
     h *= scale_role
     r = h * 0.086
     sit_shift = h * 0.18 if pose == "sit" else (-h * 0.07 if pose == "jump" else 0.0)
     fy = foot_y + sit_shift
+    lean_x = lean_dir * (r * (0.44 if pose == "hug" else (0.28 if pose == "lean" else 0.0)))
     torso_top = fy - h * 0.72
+    head_cx = cx + lean_x
     head_cy = torso_top - r * 1.48
 
     is_fem = role in ("girl", "mother", "grandma")
-    robe_col = pal["ivory"] if is_fem else pal["jade"]
-    sash_col = S.mix(pal["jade"], (22, 42, 48), 0.52)
+    robe_pool = (pal["ivory"], S.mix(pal["ivory"], pal["acc"], 0.16), S.mix(pal["ivory"], pal["jade"], 0.18)) if is_fem else (pal["jade"], pal["ivory"], S.mix(pal["mid"], pal["jade"], 0.5))
+    robe_col = robe_pool[seed % len(robe_pool)]
+    sash_col = S.mix(pal["jade"], (22, 42, 48), 0.52) if seed % 2 == 0 else S.mix(pal["acc"], (72, 24, 24), 0.35)
     hair_col = (25, 29, 43) if role not in ("grandma", "grandpa") else (196, 200, 212)
     skin_top, skin_bot = (255, 232, 216), (240, 200, 176)
     if sil:
@@ -355,7 +378,7 @@ def _draw_ancient_person(
     doc.add("<g>")
     # 1. Oil-paper umbrella (behind head & hair) when rain or prop == 'umbrella'
     if (pose == "umbrella" or prop == "umbrella") and not sil:
-        uh = cx + (-r * 0.35 if not is_fem else r * 0.55)
+        uh = head_cx + (-r * 0.35 if not is_fem else r * 0.55)
         uy = head_cy - r * 2.55
         umb_col = pal["acc"] if not is_fem else S.mix(pal["acc"], (238, 128, 62), 0.4)
         ug = doc.rad_grad([(0.0, S.mix(umb_col, (255, 160, 120), 0.35), 1.0), (1.0, S.mix(umb_col, (60, 12, 12), 0.45), 1.0)], 0.42, 0.32, 0.72)
@@ -364,47 +387,67 @@ def _draw_ancient_person(
         doc.add(f'<path d="M{uh - r*4.75:.1f},{uy:.1f} C{uh - r*3.5:.1f},{uy - r*2.6:.1f} {uh + r*3.5:.1f},{uy - r*2.6:.1f} {uh + r*4.75:.1f},{uy:.1f} Q{uh:.1f},{uy - r*0.4:.1f} {uh - r*4.75:.1f},{uy:.1f} Z" fill="{ug}"/>')
         doc.add(f'<path d="M{uh - r*4.75:.1f},{uy:.1f} Q{uh:.1f},{uy - r*0.4:.1f} {uh + r*4.75:.1f},{uy:.1f}" fill="none" stroke="#ecd090" stroke-width="2.6" opacity="0.85"/>')
 
-    # 2. Back cascading hair behind Hanfu shoulders (drawn BEFORE robes so zero chin beard!)
+    # 2. Back cascading hair behind Hanfu shoulders
     hair_bot = head_cy + (r * 4.2 if is_fem else r * 1.9)
-    doc.add(f'<path d="M{cx - r*1.05:.1f},{head_cy - r*0.35:.1f} C{cx - r*1.22:.1f},{head_cy + r*0.8:.1f} {cx - r*1.25:.1f},{hair_bot - r*0.8:.1f} {cx - r*1.0:.1f},{hair_bot:.1f} L{cx + r*1.0:.1f},{hair_bot:.1f} C{cx + r*1.25:.1f},{hair_bot - r*0.8:.1f} {cx + r*1.22:.1f},{head_cy + r*0.8:.1f} {cx + r*1.05:.1f},{head_cy - r*0.35:.1f} Z" fill="{S.hx(hair_col)}"/>')
+    doc.add(f'<path d="M{head_cx - r*1.05:.1f},{head_cy - r*0.35:.1f} C{head_cx - r*1.22:.1f},{head_cy + r*0.8:.1f} {head_cx - r*1.25:.1f},{hair_bot - r*0.8:.1f} {head_cx - r*1.0:.1f},{hair_bot:.1f} L{head_cx + r*1.0:.1f},{hair_bot:.1f} C{head_cx + r*1.25:.1f},{hair_bot - r*0.8:.1f} {head_cx + r*1.22:.1f},{head_cy + r*0.8:.1f} {head_cx + r*1.05:.1f},{head_cy - r*0.35:.1f} Z" fill="{S.hx(hair_col)}"/>')
 
     # 3. Layered Hanfu robe + draped sleeves + waist sash + flowing silk ribbons
-    doc.add(f'<path d="M{cx - r*0.6:.1f},{torso_top:.1f} C{cx - r*1.25:.1f},{torso_top + r*0.08:.1f} {cx - r*1.75:.1f},{torso_top + r*0.5:.1f} {cx - r*1.95:.1f},{torso_top + r*1.6:.1f} C{cx - r*2.35:.1f},{fy - h*0.18:.1f} {cx - r*2.42:.1f},{fy - h*0.04:.1f} {cx - r*2.25:.1f},{fy:.1f} L{cx + r*2.25:.1f},{fy:.1f} C{cx + r*2.35:.1f},{fy - h*0.08:.1f} {cx + r*2.15:.1f},{torso_top + r*2.4:.1f} {cx + r*1.72:.1f},{torso_top + r*0.65:.1f} C{cx + r*1.4:.1f},{torso_top + r*0.15:.1f} {cx + r*0.85:.1f},{torso_top:.1f} {cx + r*0.55:.1f},{torso_top:.1f} Z" fill="{robe_g}"/>')
-    # Flowing silk pibo scarf for feminine role
+    doc.add(f'<path d="M{head_cx - r*0.6:.1f},{torso_top:.1f} C{head_cx - r*1.25:.1f},{torso_top + r*0.08:.1f} {head_cx - r*1.75:.1f},{torso_top + r*0.5:.1f} {head_cx - r*1.95:.1f},{torso_top + r*1.6:.1f} C{cx - r*2.35:.1f},{fy - h*0.18:.1f} {cx - r*2.42:.1f},{fy - h*0.04:.1f} {cx - r*2.25:.1f},{fy:.1f} L{cx + r*2.25:.1f},{fy:.1f} C{cx + r*2.35:.1f},{fy - h*0.08:.1f} {cx + r*2.15:.1f},{torso_top + r*2.4:.1f} {head_cx + r*1.72:.1f},{torso_top + r*0.65:.1f} C{head_cx + r*1.4:.1f},{torso_top + r*0.15:.1f} {head_cx + r*0.85:.1f},{torso_top:.1f} {head_cx + r*0.55:.1f},{torso_top:.1f} Z" fill="{robe_g}"/>')
     if is_fem and not sil:
-        doc.add(f'<path d="M{cx + r*1.05:.1f},{torso_top + r*0.8:.1f} C{cx + r*2.65:.1f},{torso_top + r*1.8:.1f} {cx + r*2.95:.1f},{torso_top + r*4.2:.1f} {cx + r*2.3:.1f},{fy - h*0.08:.1f} C{cx + r*2.65:.1f},{torso_top + r*4.8:.1f} {cx + r*2.15:.1f},{torso_top + r*2.6:.1f} {cx + r*0.85:.1f},{torso_top + r*1.5:.1f} Z" fill="{S.hx(pal["jade"])}" opacity="0.54"/>')
-    # Waist sash & trailing belt ribbons
+        doc.add(f'<path d="M{head_cx + r*1.05:.1f},{torso_top + r*0.8:.1f} C{head_cx + r*2.65:.1f},{torso_top + r*1.8:.1f} {head_cx + r*2.95:.1f},{torso_top + r*4.2:.1f} {cx + r*2.3:.1f},{fy - h*0.08:.1f} C{head_cx + r*2.65:.1f},{torso_top + r*4.8:.1f} {head_cx + r*2.15:.1f},{torso_top + r*2.6:.1f} {head_cx + r*0.85:.1f},{torso_top + r*1.5:.1f} Z" fill="{S.hx(pal["jade"])}" opacity="0.54"/>')
     sy = torso_top + h * 0.20
     doc.add(f'<path d="M{cx - r*1.25:.1f},{sy:.1f} Q{cx:.1f},{sy + r*0.4:.1f} {cx + r*1.20:.1f},{sy:.1f} L{cx + r*1.25:.1f},{sy + r*0.52:.1f} Q{cx:.1f},{sy + r*0.92:.1f} {cx - r*1.30:.1f},{sy + r*0.52:.1f} Z" fill="{S.hx(sash_col)}"/>')
     doc.add(f'<path d="M{cx - r*0.45:.1f},{sy + r*0.52:.1f} C{cx - r*0.65:.1f},{fy - h*0.18:.1f} {cx - r*0.95:.1f},{fy - h*0.05:.1f} {cx - r*1.15:.1f},{fy:.1f} L{cx - r*0.62:.1f},{fy:.1f} C{cx - r*0.45:.1f},{fy - h*0.08:.1f} {cx - r*0.25:.1f},{fy - h*0.18:.1f} {cx - r*0.12:.1f},{sy + r*0.52:.1f} Z" fill="{S.hx(sash_col)}"/>')
+    if not sil:
+        doc.add(f'<circle cx="{cx + r*0.35:.1f}" cy="{sy + r*0.72:.1f}" r="{r*0.20:.1f}" fill="{S.hx(pal["jade"])}" stroke="{S.hx(pal["glow"])}" stroke-width="1.4"/>')
 
-    # 4. Seamless neck + crossed Hanfu collar (jiaoling)
-    doc.add(f'<path d="M{cx - r*0.30:.1f},{head_cy + r*0.60:.1f} L{cx + r*0.30:.1f},{head_cy + r*0.60:.1f} L{cx + r*0.38:.1f},{torso_top + r*1.4:.1f} L{cx - r*0.38:.1f},{torso_top + r*1.4:.1f} Z" fill="{S.hx(skin_bot)}"/>')
-    doc.add(f'<path d="M{cx - r*0.75:.1f},{torso_top:.1f} L{cx + r*0.1:.1f},{torso_top + r*1.65:.1f} L{cx + r*0.85:.1f},{torso_top:.1f}" fill="none" stroke="{S.hx(sash_col)}" stroke-width="4.2" stroke-linejoin="round"/>')
+    # Expressive Hanfu sleeves & hands for all poses
+    slv_w = max(9.0, r * 0.72)
+    def _sleeve_arm(sx0, sy0, ex, ey, hx_p, hy_p):
+        doc.add(f'<path d="M{sx0:.1f},{sy0:.1f} Q{ex:.1f},{ey:.1f} {hx_p:.1f},{hy_p:.1f}" fill="none" stroke="{robe_g}" stroke-width="{slv_w:.1f}" stroke-linecap="round"/>')
+        doc.add(f'<circle cx="{hx_p:.1f}" cy="{hy_p:.1f}" r="{r*0.24:.1f}" fill="{S.hx(skin_top)}"/>')
 
     if prop in ("coffee", "tea") and not sil and not back:
-        S.draw_held_coffee_cup(doc, cx + (r * 0.9 if is_fem else -r * 0.9), torso_top + r * 2.2)
+        S.draw_held_coffee_cup(doc, head_cx + (r * 0.9 if is_fem else -r * 0.9), torso_top + r * 2.2)
+    elif pose in ("dance", "jump") and not is_close:
+        _sleeve_arm(head_cx - r * 1.2, torso_top + r * 0.8, head_cx - r * 2.3, torso_top - r * 0.2, head_cx - r * 2.6, torso_top - r * 1.3)
+        _sleeve_arm(head_cx + r * 1.2, torso_top + r * 0.8, head_cx + r * 2.3, torso_top - r * 0.2, head_cx + r * 2.6, torso_top - r * 1.3)
+    elif pose == "wave" and not is_close:
+        _sleeve_arm(head_cx + r * 1.2, torso_top + r * 0.8, head_cx + r * 2.2, torso_top - r * 0.1, head_cx + r * 2.0, torso_top - r * 1.3)
+    elif pose == "hug" and lean_dir != 0:
+        _sleeve_arm(head_cx + lean_dir * r * 1.1, torso_top + r * 0.9, cx + lean_dir * r * 2.1, torso_top + r * 1.5, cx + lean_dir * r * 2.4, torso_top + r * 1.2)
+    elif pose == "hands" and lean_dir != 0:
+        _sleeve_arm(head_cx + lean_dir * r * 1.1, torso_top + r * 1.0, cx + lean_dir * r * 1.55, torso_top + r * 2.1, cx + lean_dir * r * 1.65, torso_top + r * 3.0)
+    elif pose == "pray" and not is_close:
+        _sleeve_arm(head_cx - r * 1.1, torso_top + r * 0.9, cx - r * 1.3, torso_top + r * 1.9, cx - r * 0.15, torso_top + r * 1.65)
+        _sleeve_arm(head_cx + r * 1.1, torso_top + r * 0.9, cx + r * 1.3, torso_top + r * 1.9, cx + r * 0.15, torso_top + r * 1.65)
+    elif pose == "give":
+        _sleeve_arm(head_cx + r * 1.1, torso_top + r * 0.9, cx + r * 2.0, torso_top + r * 1.7, cx + r * 2.4, torso_top + r * 2.0)
+
+    # 4. Seamless neck + crossed Hanfu collar (jiaoling)
+    doc.add(f'<path d="M{head_cx - r*0.30:.1f},{head_cy + r*0.60:.1f} L{head_cx + r*0.30:.1f},{head_cy + r*0.60:.1f} L{head_cx + r*0.38:.1f},{torso_top + r*1.4:.1f} L{head_cx - r*0.38:.1f},{torso_top + r*1.4:.1f} Z" fill="{S.hx(skin_bot)}"/>')
+    doc.add(f'<path d="M{head_cx - r*0.75:.1f},{torso_top:.1f} L{head_cx + r*0.1:.1f},{torso_top + r*1.65:.1f} L{head_cx + r*0.85:.1f},{torso_top:.1f}" fill="none" stroke="{S.hx(sash_col)}" stroke-width="4.2" stroke-linejoin="round"/>')
 
     # 5. Topknot + jade/gold hairpin + expressive face
-    doc.add(f'<circle cx="{cx:.1f}" cy="{head_cy - r*1.45:.1f}" r="{r*0.46:.1f}" fill="{S.hx(hair_col)}"/>')
+    doc.add(f'<circle cx="{head_cx:.1f}" cy="{head_cy - r*1.45:.1f}" r="{r*0.46:.1f}" fill="{S.hx(hair_col)}"/>')
     if not sil:
-        doc.add(f'<line x1="{cx - r*0.75:.1f}" y1="{head_cy - r*1.40:.1f}" x2="{cx + r*0.85:.1f}" y2="{head_cy - r*1.25:.1f}" stroke="#ebd088" stroke-width="{max(2.0, r*0.10):.1f}" stroke-linecap="round"/>')
+        doc.add(f'<line x1="{head_cx - r*0.75:.1f}" y1="{head_cy - r*1.40:.1f}" x2="{head_cx + r*0.85:.1f}" y2="{head_cy - r*1.25:.1f}" stroke="#ebd088" stroke-width="{max(2.0, r*0.10):.1f}" stroke-linecap="round"/>')
         if is_fem:
-            doc.add(f'<circle cx="{cx + r*0.48:.1f}" cy="{head_cy - r*1.20:.1f}" r="{r*0.18:.1f}" fill="{S.hx(pal["acc"])}"/>')
+            doc.add(f'<circle cx="{head_cx + r*0.48:.1f}" cy="{head_cy - r*1.20:.1f}" r="{r*0.18:.1f}" fill="{S.hx(pal["acc"])}"/>')
 
     if back or sil:
-        doc.add(f'<circle cx="{cx:.1f}" cy="{head_cy:.1f}" r="{r:.1f}" fill="{S.hx(hair_col)}"/>')
+        doc.add(f'<circle cx="{head_cx:.1f}" cy="{head_cy:.1f}" r="{r:.1f}" fill="{S.hx(hair_col)}"/>')
     else:
-        S.draw_vector_face(doc, cx, head_cy, r, face, skin_top, skin_bot, style="ancient", iris_col=(34, 41, 61))
+        S.draw_vector_face(doc, head_cx, head_cy, r, face, skin_top, skin_bot, style="ancient", iris_col=(34, 41, 61))
         doc.add(
-            f'<path d="M{cx - r*1.04:.1f},{head_cy - r*0.06:.1f} '
-            f'C{cx - r*1.12:.1f},{head_cy - r*1.18:.1f} {cx - r*0.42:.1f},{head_cy - r*1.48:.1f} {cx:.1f},{head_cy - r*1.48:.1f} '
-            f'C{cx + r*0.48:.1f},{head_cy - r*1.48:.1f} {cx + r*1.12:.1f},{head_cy - r*1.18:.1f} {cx + r*1.04:.1f},{head_cy - r*0.06:.1f} '
-            f'C{cx + r*0.80:.1f},{head_cy - r*0.46:.1f} {cx + r*0.42:.1f},{head_cy - r*0.48:.1f} {cx + r*0.10:.1f},{head_cy - r*0.16:.1f} '
-            f'C{cx - r*0.24:.1f},{head_cy - r*0.56:.1f} {cx - r*0.68:.1f},{head_cy - r*0.44:.1f} {cx - r*0.88:.1f},{head_cy - r*0.06:.1f} Z" '
+            f'<path d="M{head_cx - r*1.04:.1f},{head_cy - r*0.06:.1f} '
+            f'C{head_cx - r*1.12:.1f},{head_cy - r*1.18:.1f} {head_cx - r*0.42:.1f},{head_cy - r*1.48:.1f} {head_cx:.1f},{head_cy - r*1.48:.1f} '
+            f'C{head_cx + r*0.48:.1f},{head_cy - r*1.48:.1f} {head_cx + r*1.12:.1f},{head_cy - r*1.18:.1f} {head_cx + r*1.04:.1f},{head_cy - r*0.06:.1f} '
+            f'C{head_cx + r*0.80:.1f},{head_cy - r*0.46:.1f} {head_cx + r*0.42:.1f},{head_cy - r*0.48:.1f} {head_cx + r*0.10:.1f},{head_cy - r*0.16:.1f} '
+            f'C{head_cx - r*0.24:.1f},{head_cy - r*0.56:.1f} {head_cx - r*0.68:.1f},{head_cy - r*0.44:.1f} {head_cx - r*0.88:.1f},{head_cy - r*0.06:.1f} Z" '
             f'fill="{S.hx(hair_col)}"/>'
         )
-        doc.add(f'<path d="M{cx + r*0.76:.1f},{head_cy - r*0.16:.1f} C{cx + r*1.05:.1f},{head_cy + r*0.65:.1f} {cx + r*1.05:.1f},{head_cy + r*1.75:.1f} {cx + r*0.86:.1f},{head_cy + r*2.45:.1f} C{cx + r*0.65:.1f},{head_cy + r*1.65:.1f} {cx + r*0.65:.1f},{head_cy + r*0.65:.1f} {cx + r*0.65:.1f},{head_cy + r*0.08:.1f} Z" fill="{S.hx(hair_col)}"/>')
+        doc.add(f'<path d="M{head_cx + r*0.76:.1f},{head_cy - r*0.16:.1f} C{head_cx + r*1.05:.1f},{head_cy + r*0.65:.1f} {head_cx + r*1.05:.1f},{head_cy + r*1.75:.1f} {head_cx + r*0.86:.1f},{head_cy + r*2.45:.1f} C{head_cx + r*0.65:.1f},{head_cy + r*1.65:.1f} {head_cx + r*0.65:.1f},{head_cy + r*0.65:.1f} {head_cx + r*0.65:.1f},{head_cy + r*0.08:.1f} Z" fill="{S.hx(hair_col)}"/>')
     doc.add("</g>")
 
 
@@ -451,6 +494,7 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look:
             S.draw_vector_landmark(doc, lm, pos, info["view"], 680.0 if family == "water" else ground - 190.0,
                                    pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "ancient")
     S.draw_vector_foreground(doc, info["front"], ground, pal["near"], pal["acc"], pal["glow"], "ancient", r_sc)
+    S.draw_ambient_enrichment(doc, "ancient", family, light, ground, pal["near"], pal["mid"], pal["acc"], pal["glow"], r_sc, frame, info["front"])
 
     roles = G.resolve_cast_roles(info["subject"], frame, info["who"], seed)
     cast_seed = G.song_cast_seed(world, seed)
@@ -458,18 +502,29 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look:
     back = G.is_back_view(info["subject"], frame)
     sil = frame in ("moon", "sil")
 
-    if frame != "still" and roles:
+    if frame == "still":
+        S.draw_still_life_stage(doc, "ancient", ground, pal["near"], pal["mid"], pal["acc"], pal["glow"], info["prop"])
+    elif roles:
         fig_h = 250.0 if frame == "far" else (630.0 if frame == "close" else 385.0)
         foot_y = ground + (280.0 if frame == "close" else (60.0 if frame == "mid" else 18.0))
+        if pose == "sit" and frame not in ("close", "far"):
+            bench_w = 360.0 if len(roles) == 2 else 220.0
+            S.draw_sitting_bench(doc, ref_x, foot_y + fig_h * 0.18, bench_w, "ancient", pal["near"], pal["acc"], pal["glow"])
         if len(roles) == 2:
-            gap = 108.0 if pose == "hug" else (245.0 if pose == "apart" else 155.0)
+            gap = 104.0 if pose == "hug" else (245.0 if pose == "apart" else (116.0 if pose in ("hands", "lean") else 155.0))
+            if pose == "hands" and not sil:
+                doc.glow(ref_x, foot_y - fig_h * 0.44, 48, pal["glow"], 0.46)
             for idx, rl in enumerate(roles):
                 px = ref_x + (-gap * 0.5 if idx == 0 else gap * 0.5)
-                _draw_ancient_person(doc, px, foot_y, fig_h, rl, pose, info["face"], back, pal, cast_seed + idx * 9, sil, info["prop"])
+                ld = (1 if idx == 0 else -1) if pose in ("hug", "hands", "lean") else 0
+                _draw_ancient_person(doc, px, foot_y, fig_h, rl, pose, info["face"], back, pal, cast_seed + idx * 9, sil, info["prop"], lean_dir=ld, is_close=(frame == "close"))
         else:
-            _draw_ancient_person(doc, ref_x, foot_y, fig_h, roles[0], pose, info["face"], back, pal, cast_seed, sil, info["prop"])
+            _draw_ancient_person(doc, ref_x, foot_y, fig_h, roles[0], pose, info["face"], back, pal, cast_seed, sil, info["prop"], is_close=(frame == "close"))
+
+    if frame == "over":
+        S.draw_over_shoulder_foreground(doc, ref_x, pal["near"], pal["glow"])
 
     S.draw_vector_weather(doc, info["weather"], family, pal["glow"], pal["sky"][0][1], r_sc)
     S.draw_vector_props(doc, info["prop"], info, ground, ref_x, orb_xy, orb_r, pal["acc"], pal["glow"], pal["near"], "ancient", r_sc, has_people=bool(roles and frame != "still"))
 
-    return S.finish_svg_card(doc, info, "ancient", pal["near"], (223, 216, 206), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed, has_seal=True)
+    return S.finish_svg_card(doc, info, "ancient", pal["near"], (223, 216, 206), pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed, has_seal=True, water_col=pal["water"])

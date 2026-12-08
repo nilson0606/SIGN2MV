@@ -155,6 +155,9 @@ def _draw_scifi_scene(
             if sub == "cafe":
                 doc.glow(960, 190, 95, acc, 0.68)
                 doc.add(f'<ellipse cx="960" cy="190" rx="85" ry="18" fill="none" stroke="{S.hx(acc)}" stroke-width="5"/>')
+            # Subtle HUD corner brackets in viewport
+            doc.add(f'<circle cx="1520" cy="210" r="46" fill="none" stroke="{S.hx(glow)}" stroke-width="2" stroke-dasharray="10 8" opacity="0.55"/>')
+            doc.add(f'<rect x="130" y="615" width="95" height="65" rx="6" fill="{S.hx(mid)}" stroke="{S.hx(glow)}" stroke-width="2" opacity="0.78"/>')
         doc.add(f'<rect x="0" y="{ground - 15:.1f}" width="{W}" height="{H - ground + 15:.1f}" fill="{S.hx(S.mix(near, mid, 0.35))}"/>')
         doc.add(f'<line x1="0" y1="{ground - 15:.1f}" x2="{W}" y2="{ground - 15:.1f}" stroke="{S.hx(glow)}" stroke-width="3" opacity="0.75"/>')
         return ground, orb_xy, orb_r
@@ -178,6 +181,10 @@ def _draw_scifi_scene(
         elif sub == "waterfall":
             wf_g = doc.lin_grad([(0.0, glow, 0.92), (1.0, acc, 0.55)])
             doc.add(f'<rect x="820" y="340" width="210" height="{hy - 320:.1f}" rx="18" fill="{wf_g}" opacity="0.78"/>')
+        # Distant cyber-buoy beacons & horizon flyer light-trails
+        for bx_c in (340, 1580):
+            doc.glow(bx_c, hy + 38, 36, acc, 0.65)
+            doc.add(f'<polygon points="{bx_c - 10},{hy + 48:.1f} {bx_c},{hy + 20:.1f} {bx_c + 10},{hy + 48:.1f}" fill="{S.hx(acc)}"/>')
     elif family == "urban":
         if sub == "station":
             doc.add(f'<rect x="0" y="455" width="{W}" height="28" fill="{S.hx(near)}" stroke="{S.hx(glow)}" stroke-width="2.5"/>')
@@ -213,6 +220,11 @@ def _draw_scifi_scene(
                     if r.random() < 0.55:
                         doc.add(f'<line x1="{x + 12}" y1="{wy}" x2="{x + bw - 14}" y2="{wy}" stroke="{S.hx(acc if wy % 52 == 0 else glow)}" stroke-width="2.2" opacity="0.72"/>')
                 x += bw + r.randint(12, 34)
+            # Holo billboards & flying shuttle light trails
+            doc.glow(310, 440, 62, acc, 0.45)
+            doc.add(f'<rect x="260" y="405" width="100" height="62" rx="6" fill="{S.hx(acc)}" fill-opacity="0.32" stroke="{S.hx(acc)}" stroke-width="2.5"/>')
+            doc.add(f'<line x1="120" y1="295" x2="540" y2="275" stroke="{S.hx(glow)}" stroke-width="2.6" opacity="0.68"/>')
+            doc.add(f'<line x1="1380" y1="245" x2="1780" y2="262" stroke="{S.hx(acc)}" stroke-width="2.6" opacity="0.68"/>')
     elif family == "snow":
         # Cryo-crystal peaks & futuristic lunar dome outpost
         doc.add(f'<path d="M-20,{ground} L320,515 L640,625 L980,475 L1340,605 L1680,485 L1940,625 L1940,{ground} Z" fill="{S.hx(far)}" opacity="0.88"/>')
@@ -264,19 +276,27 @@ def _draw_scifi_person(
     seed: int,
     sil: bool = False,
     prop: str = "none",
+    lean_dir: int = 0,
+    is_close: bool = False,
 ) -> None:
     scale_role = {"child": 0.68, "father": 1.06, "mother": 0.96, "grandma": 0.90, "grandpa": 0.93}.get(role, 1.0)
     h *= scale_role
     r = h * 0.086
     sit_shift = h * 0.18 if pose == "sit" else (-h * 0.08 if pose == "jump" else 0.0)
     fy = foot_y + sit_shift
+    lean_x = lean_dir * (r * (0.44 if pose == "hug" else (0.28 if pose == "lean" else 0.0)))
     leg_top = fy - h * 0.44
     torso_top = fy - h * 0.72
+    head_cx = cx + lean_x
     head_cy = torso_top - r * 1.48
 
     is_fem = role in ("girl", "mother", "grandma")
-    hair_col = (28, 34, 56) if not is_fem else (52, 46, 82)
-    suit_col = (34, 42, 72) if not is_fem else (46, 38, 76)
+    prng = random.Random((seed & 0xFFFF) + (13 if is_fem else 29))
+    hair_pool = ((52, 46, 82), (28, 34, 56), (92, 54, 96), (62, 78, 114), (176, 198, 224)) if is_fem else ((28, 34, 56), (48, 52, 78), (74, 58, 86), (112, 134, 168))
+    suit_pool = ((46, 38, 76), (34, 42, 72), (56, 32, 68), (28, 52, 78), (44, 46, 62))
+    hair_col = prng.choice(hair_pool) if role not in ("grandma", "grandpa") else (198, 210, 228)
+    suit_col = prng.choice(suit_pool)
+    hair_style = prng.choice(("long", "ponytail", "bob")) if is_fem else "short"
     neon = pal["glow"] if is_fem else pal["acc"]
     skin_top, skin_bot = (252, 228, 218), (232, 194, 182)
     if sil:
@@ -286,44 +306,94 @@ def _draw_scifi_person(
     # Energy umbrella
     if (pose == "umbrella" or prop == "umbrella") and not sil:
         uy = head_cy - r * 2.85
-        doc.glow(cx, uy - r * 0.4, r * 4.2, neon, 0.35)
-        doc.add(f'<line x1="{cx + r*0.3:.1f}" y1="{torso_top + r*2:.1f}" x2="{cx + r*0.3:.1f}" y2="{uy:.1f}" stroke="{S.hx(neon)}" stroke-width="3.2"/>')
-        doc.add(f'<path d="M{cx - r*4.3:.1f},{uy:.1f} C{cx - r*3.0:.1f},{uy - r*2.4:.1f} {cx + r*3.4:.1f},{uy - r*2.4:.1f} {cx + r*4.7:.1f},{uy:.1f} Z" fill="{S.hx(neon)}" fill-opacity="0.28" stroke="{S.hx(neon)}" stroke-width="2.5"/>')
+        doc.glow(head_cx, uy - r * 0.4, r * 4.2, neon, 0.35)
+        doc.add(f'<line x1="{head_cx + r*0.3:.1f}" y1="{torso_top + r*2:.1f}" x2="{head_cx + r*0.3:.1f}" y2="{uy:.1f}" stroke="{S.hx(neon)}" stroke-width="3.2"/>')
+        doc.add(f'<path d="M{head_cx - r*4.3:.1f},{uy:.1f} C{head_cx - r*3.0:.1f},{uy - r*2.4:.1f} {head_cx + r*3.4:.1f},{uy - r*2.4:.1f} {head_cx + r*4.7:.1f},{uy:.1f} Z" fill="{S.hx(neon)}" fill-opacity="0.28" stroke="{S.hx(neon)}" stroke-width="2.5"/>')
 
     if is_fem:
-        doc.add(f'<path d="M{cx - r*1.05:.1f},{head_cy - r*0.2:.1f} C{cx - r*1.35:.1f},{head_cy + r*1.4:.1f} {cx - r*1.45:.1f},{head_cy + r*3.2:.1f} {cx - r*1.15:.1f},{head_cy + r*4.0:.1f} L{cx + r*1.15:.1f},{head_cy + r*4.0:.1f} C{cx + r*1.45:.1f},{head_cy + r*3.2:.1f} {cx + r*1.35:.1f},{head_cy + r*1.4:.1f} {cx + r*1.05:.1f},{head_cy - r*0.2:.1f} Z" fill="{S.hx(hair_col)}"/>')
+        if hair_style == "bob":
+            doc.add(f'<path d="M{head_cx - r*1.05:.1f},{head_cy - r*0.2:.1f} C{head_cx - r*1.35:.1f},{head_cy + r*0.7:.1f} {head_cx - r*1.32:.1f},{head_cy + r*1.5:.1f} {head_cx - r*1.0:.1f},{head_cy + r*1.8:.1f} L{head_cx + r*1.0:.1f},{head_cy + r*1.8:.1f} C{head_cx + r*1.32:.1f},{head_cy + r*1.5:.1f} {head_cx + r*1.35:.1f},{head_cy + r*0.7:.1f} {head_cx + r*1.05:.1f},{head_cy - r*0.2:.1f} Z" fill="{S.hx(hair_col)}"/>')
+        elif hair_style == "ponytail":
+            doc.add(f'<path d="M{head_cx + r*0.6:.1f},{head_cy - r*0.1:.1f} C{head_cx + r*1.6:.1f},{head_cy + r*0.4:.1f} {head_cx + r*1.75:.1f},{head_cy + r*2.2:.1f} {head_cx + r*1.2:.1f},{head_cy + r*3.2:.1f} C{head_cx + r*0.95:.1f},{head_cy + r*1.9:.1f} {head_cx + r*0.9:.1f},{head_cy + r*0.7:.1f} {head_cx + r*0.45:.1f},{head_cy + r*0.1:.1f} Z" fill="{S.hx(hair_col)}"/>')
+        else:
+            doc.add(f'<path d="M{head_cx - r*1.05:.1f},{head_cy - r*0.2:.1f} C{head_cx - r*1.35:.1f},{head_cy + r*1.4:.1f} {head_cx - r*1.45:.1f},{head_cy + r*3.2:.1f} {head_cx - r*1.15:.1f},{head_cy + r*4.0:.1f} L{head_cx + r*1.15:.1f},{head_cy + r*4.0:.1f} C{head_cx + r*1.45:.1f},{head_cy + r*3.2:.1f} {head_cx + r*1.35:.1f},{head_cy + r*1.4:.1f} {head_cx + r*1.05:.1f},{head_cy - r*0.2:.1f} Z" fill="{S.hx(hair_col)}"/>')
 
     # Tech trousers/boots
-    doc.add(f'<path d="M{cx - r*1.0:.1f},{leg_top:.1f} L{cx - r*1.08:.1f},{fy - 4:.1f} L{cx - r*0.22:.1f},{fy - 4:.1f} L{cx:.1f},{leg_top + h*0.14:.1f} L{cx + r*0.22:.1f},{fy - 4:.1f} L{cx + r*1.08:.1f},{fy - 4:.1f} L{cx + r*1.0:.1f},{leg_top:.1f} Z" fill="{S.hx(suit_col)}"/>')
+    stride = h * 0.055 if pose == "walk" else 0.0
+    doc.add(f'<path d="M{cx - r*1.0:.1f},{leg_top:.1f} L{cx - r*1.08 - stride:.1f},{fy - 4:.1f} L{cx - r*0.22 - stride:.1f},{fy - 4:.1f} L{cx:.1f},{leg_top + h*0.14:.1f} L{cx + r*0.22 + stride:.1f},{fy - 4:.1f} L{cx + r*1.08 + stride:.1f},{fy - 4:.1f} L{cx + r*1.0:.1f},{leg_top:.1f} Z" fill="{S.hx(suit_col)}"/>')
     if not sil:
-        doc.add(f'<line x1="{cx - r*0.64:.1f}" y1="{fy - 10:.1f}" x2="{cx - r*0.64:.1f}" y2="{fy - 4:.1f}" stroke="{S.hx(neon)}" stroke-width="4"/>')
-        doc.add(f'<line x1="{cx + r*0.64:.1f}" y1="{fy - 10:.1f}" x2="{cx + r*0.64:.1f}" y2="{fy - 4:.1f}" stroke="{S.hx(neon)}" stroke-width="4"/>')
+        doc.add(f'<line x1="{cx - r*0.64 - stride:.1f}" y1="{fy - 10:.1f}" x2="{cx - r*0.64 - stride:.1f}" y2="{fy - 4:.1f}" stroke="{S.hx(neon)}" stroke-width="4"/>')
+        doc.add(f'<line x1="{cx + r*0.64 + stride:.1f}" y1="{fy - 10:.1f}" x2="{cx + r*0.64 + stride:.1f}" y2="{fy - 4:.1f}" stroke="{S.hx(neon)}" stroke-width="4"/>')
 
     # High-collar techwear jacket
     sg = doc.lin_grad([(0.0, S.mix(suit_col, neon, 0.16), 1.0), (1.0, pal["near"], 1.0)])
-    doc.add(f'<path d="M{cx - r*1.55:.1f},{torso_top + r*0.32:.1f} C{cx - r*1.15:.1f},{torso_top:.1f} {cx + r*1.15:.1f},{torso_top:.1f} {cx + r*1.55:.1f},{torso_top + r*0.32:.1f} L{cx + r*1.45:.1f},{leg_top + r*0.8:.1f} L{cx - r*1.45:.1f},{leg_top + r*0.8:.1f} Z" fill="{sg}"/>')
+    doc.add(f'<path d="M{head_cx - r*1.55:.1f},{torso_top + r*0.32:.1f} C{head_cx - r*1.15:.1f},{torso_top:.1f} {head_cx + r*1.15:.1f},{torso_top:.1f} {head_cx + r*1.55:.1f},{torso_top + r*0.32:.1f} L{cx + r*1.45:.1f},{leg_top + r*0.8:.1f} L{cx - r*1.45:.1f},{leg_top + r*0.8:.1f} Z" fill="{sg}"/>')
     if not sil:
-        doc.add(f'<path d="M{cx - r*0.95:.1f},{torso_top + r*0.28:.1f} L{cx:.1f},{torso_top + r*1.5:.1f} L{cx + r*0.95:.1f},{torso_top + r*0.28:.1f}" fill="none" stroke="{S.hx(neon)}" stroke-width="2.6"/>')
+        doc.add(f'<path d="M{head_cx - r*0.95:.1f},{torso_top + r*0.28:.1f} L{cx:.1f},{torso_top + r*1.5:.1f} L{head_cx + r*0.95:.1f},{torso_top + r*0.28:.1f}" fill="none" stroke="{S.hx(neon)}" stroke-width="2.6"/>')
+
+    # Expressive techwear arms & hands for all poses
+    arm_w = max(8.0, r * 0.58)
+    hx_suit = S.hx(suit_col)
+    sh_l = (head_cx - r * 1.40, torso_top + r * 0.65)
+    sh_r = (head_cx + r * 1.40, torso_top + r * 0.65)
+    def _sarm(sh, el, ha):
+        doc.add(f'<path d="M{sh[0]:.1f},{sh[1]:.1f} Q{el[0]:.1f},{el[1]:.1f} {ha[0]:.1f},{ha[1]:.1f}" fill="none" stroke="{hx_suit}" stroke-width="{arm_w:.1f}" stroke-linecap="round"/>')
+        if not sil:
+            doc.add(f'<circle cx="{ha[0]:.1f}" cy="{ha[1]:.1f}" r="{r*0.25:.1f}" fill="{S.hx(skin_top)}" stroke="{S.hx(neon)}" stroke-width="1.4"/>')
+        else:
+            doc.add(f'<circle cx="{ha[0]:.1f}" cy="{ha[1]:.1f}" r="{r*0.25:.1f}" fill="{S.hx(skin_top)}"/>')
 
     if prop in ("coffee", "tea") and not sil and not back:
-        S.draw_held_coffee_cup(doc, cx + (r * 0.95 if is_fem else -r * 0.95), torso_top + r * 2.2)
+        _sarm(sh_r, (cx + r * 1.9, torso_top + r * 1.8), (cx + r * 1.05, torso_top + r * 2.2))
+        _sarm(sh_l, (cx - r * 1.85, torso_top + r * 1.95), (cx - r * 1.65, torso_top + r * 3.3))
+        S.draw_held_coffee_cup(doc, head_cx + (r * 0.95 if is_fem else -r * 0.95), torso_top + r * 2.2)
+    elif pose in ("dance", "jump") and not is_close:
+        _sarm(sh_l, (head_cx - r * 2.4, torso_top - r * 0.2), (head_cx - r * 2.7, torso_top - r * 1.4))
+        _sarm(sh_r, (head_cx + r * 2.4, torso_top - r * 0.2), (head_cx + r * 2.7, torso_top - r * 1.4))
+    elif pose == "wave" and not is_close:
+        _sarm(sh_l, (cx - r * 1.85, torso_top + r * 1.95), (cx - r * 1.65, torso_top + r * 3.3))
+        _sarm(sh_r, (head_cx + r * 2.45, torso_top - r * 0.2), (head_cx + r * 2.15, torso_top - r * 1.45))
+    elif pose == "hug" and lean_dir != 0:
+        _sarm(sh_r if lean_dir > 0 else sh_l, (cx + lean_dir * r * 2.2, torso_top + r * 1.4), (cx + lean_dir * r * 2.5, torso_top + r * 1.1))
+        _sarm(sh_l if lean_dir > 0 else sh_r, (cx - lean_dir * r * 1.4, torso_top + r * 2.1), (cx + lean_dir * r * 1.1, torso_top + r * 2.4))
+    elif pose == "hands" and lean_dir != 0:
+        _sarm(sh_r if lean_dir > 0 else sh_l, (cx + lean_dir * r * 1.55, torso_top + r * 2.1), (cx + lean_dir * r * 1.62, torso_top + r * 3.15))
+        _sarm(sh_l if lean_dir > 0 else sh_r, (cx - lean_dir * r * 1.85, torso_top + r * 1.95), (cx - lean_dir * r * 1.65, torso_top + r * 3.3))
+    elif pose == "pray" and not is_close:
+        _sarm(sh_l, (cx - r * 1.6, torso_top + r * 1.9), (cx - r * 0.15, torso_top + r * 1.55))
+        _sarm(sh_r, (cx + r * 1.6, torso_top + r * 1.9), (cx + r * 0.15, torso_top + r * 1.55))
+    elif pose == "think" and not is_close:
+        _sarm(sh_l, (cx - r * 1.85, torso_top + r * 1.95), (cx - r * 1.65, torso_top + r * 3.3))
+        _sarm(sh_r, (cx + r * 1.9, torso_top + r * 1.5), (head_cx + r * 0.55, head_cy + r * 0.95))
+    elif pose == "give":
+        _sarm(sh_l, (cx - r * 1.85, torso_top + r * 1.95), (cx - r * 1.65, torso_top + r * 3.3))
+        _sarm(sh_r, (cx + r * 2.0, torso_top + r * 1.55), (cx + r * 2.45, torso_top + r * 1.95))
+    elif pose == "sit":
+        _sarm(sh_l, (cx - r * 1.85, torso_top + r * 1.75), (cx - r * 1.15, leg_top + r * 0.15))
+        _sarm(sh_r, (cx + r * 1.85, torso_top + r * 1.75), (cx + r * 1.15, leg_top + r * 0.15))
+    else:
+        swing = r * 0.65 if pose == "walk" else 0.0
+        _sarm(sh_l, (cx - r * 1.85, torso_top + r * 1.95), (cx - r * 1.65 - swing, torso_top + r * 3.3))
+        _sarm(sh_r, (cx + r * 1.85, torso_top + r * 1.95), (cx + r * 1.65 + swing, torso_top + r * 3.3))
 
     # Seamless neck
-    doc.add(f'<path d="M{cx - r*0.30:.1f},{head_cy + r*0.58:.1f} L{cx + r*0.30:.1f},{head_cy + r*0.58:.1f} L{cx + r*0.38:.1f},{torso_top + r*0.42:.1f} L{cx - r*0.38:.1f},{torso_top + r*0.42:.1f} Z" fill="{S.hx(skin_bot)}"/>')
+    doc.add(f'<path d="M{head_cx - r*0.30:.1f},{head_cy + r*0.58:.1f} L{head_cx + r*0.30:.1f},{head_cy + r*0.58:.1f} L{head_cx + r*0.38:.1f},{torso_top + r*0.42:.1f} L{head_cx - r*0.38:.1f},{torso_top + r*0.42:.1f} Z" fill="{S.hx(skin_bot)}"/>')
 
     if back or sil:
-        doc.add(f'<circle cx="{cx:.1f}" cy="{head_cy:.1f}" r="{r*1.02:.1f}" fill="{S.hx(hair_col)}"/>')
+        doc.add(f'<circle cx="{head_cx:.1f}" cy="{head_cy:.1f}" r="{r*1.02:.1f}" fill="{S.hx(hair_col)}"/>')
     else:
-        S.draw_vector_face(doc, cx, head_cy, r, face, skin_top, skin_bot, style="scifi", iris_col=neon, rim_col=pal["glow"])
+        S.draw_vector_face(doc, head_cx, head_cy, r, face, skin_top, skin_bot, style="scifi", iris_col=neon, rim_col=pal["glow"])
         doc.add(
-            f'<path d="M{cx - r*1.08:.1f},{head_cy - r*0.08:.1f} '
-            f'C{cx - r*1.18:.1f},{head_cy - r*1.18:.1f} {cx - r*0.4:.1f},{head_cy - r*1.50:.1f} {cx:.1f},{head_cy - r*1.50:.1f} '
-            f'C{cx + r*0.5:.1f},{head_cy - r*1.50:.1f} {cx + r*1.18:.1f},{head_cy - r*1.14:.1f} {cx + r*1.08:.1f},{head_cy - r*0.08:.1f} '
-            f'C{cx + r*0.82:.1f},{head_cy - r*0.46:.1f} {cx + r*0.45:.1f},{head_cy - r*0.46:.1f} {cx + r*0.14:.1f},{head_cy - r*0.14:.1f} '
-            f'C{cx - r*0.18:.1f},{head_cy - r*0.54:.1f} {cx - r*0.65:.1f},{head_cy - r*0.42:.1f} {cx - r*0.90:.1f},{head_cy - r*0.08:.1f} Z" '
+            f'<path d="M{head_cx - r*1.08:.1f},{head_cy - r*0.08:.1f} '
+            f'C{head_cx - r*1.18:.1f},{head_cy - r*1.18:.1f} {head_cx - r*0.4:.1f},{head_cy - r*1.50:.1f} {head_cx:.1f},{head_cy - r*1.50:.1f} '
+            f'C{head_cx + r*0.5:.1f},{head_cy - r*1.50:.1f} {head_cx + r*1.18:.1f},{head_cy - r*1.14:.1f} {head_cx + r*1.08:.1f},{head_cy - r*0.08:.1f} '
+            f'C{head_cx + r*0.82:.1f},{head_cy - r*0.46:.1f} {head_cx + r*0.45:.1f},{head_cy - r*0.46:.1f} {head_cx + r*0.14:.1f},{head_cy - r*0.14:.1f} '
+            f'C{head_cx - r*0.18:.1f},{head_cy - r*0.54:.1f} {head_cx - r*0.65:.1f},{head_cy - r*0.42:.1f} {head_cx - r*0.90:.1f},{head_cy - r*0.08:.1f} Z" '
             f'fill="{S.hx(hair_col)}"/>'
         )
-        doc.add(f'<path d="M{cx + r*0.50:.1f},{head_cy - r*1.36:.1f} C{cx + r*0.96:.1f},{head_cy - r*1.10:.1f} {cx + r*1.16:.1f},{head_cy - r*0.52:.1f} {cx + r*1.06:.1f},{head_cy - r*0.06:.1f}" fill="none" stroke="{S.hx(neon)}" stroke-width="{max(1.5, r*0.08):.1f}" opacity="0.72" stroke-linecap="round"/>')
+        doc.add(f'<path d="M{head_cx + r*0.50:.1f},{head_cy - r*1.36:.1f} C{head_cx + r*0.96:.1f},{head_cy - r*1.10:.1f} {head_cx + r*1.16:.1f},{head_cy - r*0.52:.1f} {head_cx + r*1.06:.1f},{head_cy - r*0.06:.1f}" fill="none" stroke="{S.hx(neon)}" stroke-width="{max(1.5, r*0.08):.1f}" opacity="0.72" stroke-linecap="round"/>')
+        if seed % 2 == 1:
+            doc.add(f'<rect x="{head_cx - r*1.02:.1f}" y="{head_cy - r*0.45:.1f}" width="{r*0.24:.1f}" height="{r*0.45:.1f}" rx="3" fill="{S.hx(neon)}" opacity="0.88"/>')
     doc.add("</g>")
 
 
@@ -367,6 +437,7 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look:
         S.draw_vector_landmark(doc, info["landmark"], pos, info["view"], 595.0 if family == "water" else ground - 165.0,
                                pal["far"], pal["mid"], pal["near"], pal["glow"], pal["acc"], "scifi")
     S.draw_vector_foreground(doc, info["front"], ground, pal["near"], pal["acc"], pal["glow"], "scifi", r_sc)
+    S.draw_ambient_enrichment(doc, "scifi", family, light, ground, pal["near"], pal["mid"], pal["acc"], pal["glow"], r_sc, frame, info["front"])
 
     roles = G.resolve_cast_roles(info["subject"], frame, info["who"], seed)
     cast_seed = G.song_cast_seed(world, seed)
@@ -374,18 +445,29 @@ def draw(spec: str, world: Optional[Dict[str, Any]] = None, seed: int = 0, look:
     back = G.is_back_view(info["subject"], frame)
     sil = frame in ("moon", "sil")
 
-    if frame != "still" and roles:
+    if frame == "still":
+        S.draw_still_life_stage(doc, "scifi", ground, pal["near"], pal["mid"], pal["acc"], pal["glow"], info["prop"])
+    elif roles:
         fig_h = 260.0 if frame == "far" else (650.0 if frame == "close" else 390.0)
         foot_y = ground + (315.0 if frame == "close" else (140.0 if frame == "mid" else 35.0))
+        if pose == "sit" and frame not in ("close", "far"):
+            bench_w = 340.0 if len(roles) == 2 else 220.0
+            S.draw_sitting_bench(doc, ref_x, foot_y + fig_h * 0.18, bench_w, "scifi", pal["near"], pal["acc"], pal["glow"])
         if len(roles) == 2:
-            gap = 105.0 if pose == "hug" else (240.0 if pose == "apart" else 142.0)
+            gap = 98.0 if pose == "hug" else (240.0 if pose == "apart" else (112.0 if pose in ("hands", "lean") else 142.0))
+            if pose == "hands" and not sil:
+                doc.glow(ref_x, foot_y - fig_h * 0.44, 48, pal["glow"], 0.48)
             for idx, rl in enumerate(roles):
                 px = ref_x + (-gap * 0.5 if idx == 0 else gap * 0.5)
-                _draw_scifi_person(doc, px, foot_y, fig_h, rl, pose, info["face"], back, pal, cast_seed + idx * 9, sil, info["prop"])
+                ld = (1 if idx == 0 else -1) if pose in ("hug", "hands", "lean") else 0
+                _draw_scifi_person(doc, px, foot_y, fig_h, rl, pose, info["face"], back, pal, cast_seed + idx * 9, sil, info["prop"], lean_dir=ld, is_close=(frame == "close"))
         else:
-            _draw_scifi_person(doc, ref_x, foot_y, fig_h, roles[0], pose, info["face"], back, pal, cast_seed, sil, info["prop"])
+            _draw_scifi_person(doc, ref_x, foot_y, fig_h, roles[0], pose, info["face"], back, pal, cast_seed, sil, info["prop"], is_close=(frame == "close"))
+
+    if frame == "over":
+        S.draw_over_shoulder_foreground(doc, ref_x, pal["near"], pal["glow"])
 
     S.draw_vector_weather(doc, info["weather"], family, pal["glow"], pal["sky"][0][1], r_sc)
     S.draw_vector_props(doc, info["prop"], info, ground, ref_x, orb_xy, orb_r, pal["acc"], pal["glow"], pal["near"], "scifi", r_sc, has_people=bool(roles and frame != "still"))
 
-    return S.finish_svg_card(doc, info, "scifi", pal["near"], pal["glow"], pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed)
+    return S.finish_svg_card(doc, info, "scifi", pal["near"], pal["glow"], pal["mid"], pal["glow"], pal["acc"], ref_x, ground, orb_xy, orb_r, h_seed, water_col=pal["water"])

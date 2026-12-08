@@ -379,6 +379,12 @@ def resolve_pose(subject: str, frame: str, weather: str) -> str:
         return "give"
     if "hug" in s or "embrace" in s:
         return "hug"
+    if "hands" in s:
+        return "hands"
+    if "lean" in s or "comfort" in s:
+        return "lean"
+    if "pray" in s or "heart" in s:
+        return "pray"
     if "apart" in s:
         return "apart"
     if "sit" in s or "bench" in s or "ground" in s:
@@ -1133,110 +1139,229 @@ def apply_special_framing(img: Image.Image, frame: str, border_col: Tuple[int, i
     if frame == "window":
         c = Canvas(seed ^ 0x22)
         wc = rgba(wall_col, 246)
-        bc = rgba(border_col, 228)
+        bc = rgba(border_col, 232)
         if style == "ancient":
             mask = Image.new("L", (W, H), 0)
             rad, cx, cy = 415, W // 2, H // 2 - 20
             ImageDraw.Draw(mask).ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=255)
             wall_bg = Image.new("RGB", (W, H), wall_col)
             out = Image.composite(img, wall_bg, mask)
+            # Elegant silk side drapes & moon-window lattice rim
+            drape = rgba(lerp_rgb(wall_col, border_col, 0.25), 215)
+            c.poly([(0, 0), (390, 0), (260, 480), (330, H), (0, H)], fill=drape)
+            c.poly([(W, 0), (W - 390, 0), (W - 260, 480), (W - 330, H), (W, H)], fill=drape)
             c.ell(cx, cy, rad + 18, rad + 18, fill=None, outline=bc, w=18.0)
-            c.ell(cx, cy, rad + 2, rad + 2, fill=None, outline=rgba(glow_col, 180), w=4.0)
-            c.line([(cx - rad, cy), (cx - rad + 88, cy)], bc, 6.0)
-            c.line([(cx + rad - 88, cy), (cx + rad, cy)], bc, 6.0)
-            c.line([(cx, cy - rad), (cx, cy - rad + 78)], bc, 6.0)
-            c.line([(cx, cy + rad - 78), (cx, cy + rad)], bc, 6.0)
+            c.ell(cx, cy, rad + 2, rad + 2, fill=None, outline=rgba(glow_col, 185), w=4.0)
+            c.line([(cx - rad, cy), (cx - rad + 92, cy)], bc, 6.0)
+            c.line([(cx + rad - 92, cy), (cx + rad, cy)], bc, 6.0)
+            c.line([(cx, cy - rad), (cx, cy - rad + 82)], bc, 6.0)
+            c.line([(cx, cy + rad - 82), (cx, cy + rad)], bc, 6.0)
+            c.glow_dot(210, 760, 120, glow_col, 85)
             return c.composite_onto(out)
         if style == "scifi":
             wx0, wy0, wx1, wy1 = 210, 88, 1710, 840
             c.rect(0, 0, wx0, H, fill=wc); c.rect(wx1, 0, W, H, fill=wc)
             c.rect(wx0, 0, wx1, wy0, fill=wc); c.rect(wx0, wy1, wx1, H, fill=wc)
-            c.rect(wx0, wy0, wx1, wy1, fill=None, outline=rgba(glow_col, 220), w=5.0, r=28.0)
-            for tx in (wx0 + 60, wx1 - 140):
-                c.line([(tx, wy0 + 24), (tx + 80, wy0 + 24)], rgba(glow_col, 195), 3.0)
-            return c.composite_onto(img, bloom=0.25)
+            c.rect(wx0, wy0, wx1, wy1, fill=None, outline=rgba(glow_col, 225), w=5.0, r=28.0)
+            c.rect(wx0 - 16, wy1 + 6, wx1 + 16, wy1 + 28, fill=rgba(lerp_rgb(wall_col, glow_col, 0.24), 235), r=6.0)
+            for tx in (wx0 + 60, wx1 - 160):
+                c.line([(tx, wy0 + 24), (tx + 96, wy0 + 24)], rgba(glow_col, 210), 3.2)
+            # Corner HUD brackets
+            for cx0, cy0, sx, sy in ((wx0 + 20, wy0 + 20, 1, 1), (wx1 - 20, wy0 + 20, -1, 1),
+                                      (wx0 + 20, wy1 - 20, 1, -1), (wx1 - 20, wy1 - 20, -1, -1)):
+                c.line([(cx0, cy0 + sy * 36), (cx0, cy0), (cx0 + sx * 36, cy0)], rgba(border_col, 220), 3.5)
+            return c.composite_onto(img, bloom=0.28)
         if style == "cute":
             wx0, wy0, wx1, wy1 = 290, 95, 1630, 835
             c.rect(0, 0, wx0, H, fill=wc); c.rect(wx1, 0, W, H, fill=wc)
             c.rect(wx0, 0, wx1, wy0, fill=wc); c.rect(wx0, wy1, wx1, H, fill=wc)
-            c.rect(wx0, wy0, wx1, wy1, fill=None, outline=(255, 250, 242, 245), w=14.0, r=28.0)
+            c.rect(0, 0, W, H, fill=None)
+            c.rect(wx0, wy0, wx1, wy1, fill=None, outline=(255, 250, 242, 248), w=14.0, r=28.0)
             c.line([(960, wy0), (960, wy1)], (255, 250, 242, 240), 10.0)
-            c.poly([(wx0, wy0), (wx0 + 185, wy0), (wx0 + 95, wy0 + 360), (wx0, wy1)], fill=rgba(border_col, 195))
-            c.poly([(wx1, wy0), (wx1 - 185, wy0), (wx1 - 95, wy0 + 360), (wx1, wy1)], fill=rgba(border_col, 195))
+            c.line([(wx0, wy0 + 240), (wx1, wy0 + 240)], (255, 250, 242, 235), 8.0)
+            c.poly([(wx0, wy0), (wx0 + 195, wy0), (wx0 + 100, wy0 + 360), (wx0, wy1)], fill=rgba(border_col, 195))
+            c.poly([(wx1, wy0), (wx1 - 195, wy0), (wx1 - 100, wy0 + 360), (wx1, wy1)], fill=rgba(border_col, 195))
+            # Warm sill & potted daisy plant
+            c.rect(wx0 - 60, wy1 + 4, wx1 + 60, wy1 + 38, fill=(255, 248, 238, 248), r=8.0)
+            px_p = wx0 + 165 if seed % 2 == 0 else wx1 - 165
+            c.poly([(px_p - 38, wy1 + 4), (px_p + 38, wy1 + 4), (px_p + 28, wy1 - 54), (px_p - 28, wy1 - 54)], fill=(224, 134, 112, 245))
+            for ang in (-0.8, -0.35, 0.0, 0.35, 0.8):
+                c.ell(px_p + math.sin(ang) * 46, wy1 - 76 - math.cos(ang) * 30, 18, 26, fill=(116, 182, 132, 242))
+            c.ell(px_p, wy1 - 118, 12, 12, fill=(255, 236, 152, 245))
             return c.composite_onto(img)
-        wx0, wy0, wx1, wy1 = 280, 90, 1640, 830
+        # Modern window: curtains, warm wooden sill, potted plant, indoor lamp glow & rain droplets
+        wx0, wy0, wx1, wy1 = 290, 95, 1630, 825
         c.rect(0, 0, wx0, H, fill=wc)
         c.rect(wx1, 0, W, H, fill=wc)
-        c.rect(wx0, 0, wx1, wy0, fill=wc)
-        c.rect(wx0, wy1, wx1, H, fill=wc)
-        c.rect(wx0, wy0, wx1, wy0 + 14, fill=bc)
-        c.rect(wx0, wy1 - 12, wx1, wy1 + 14, fill=bc)
-        c.rect(954, wy0, 966, wy1, fill=bc)
+        c.rect(0, 0, W, wy0, fill=wc)
+        c.rect(0, wy1, W, H, fill=wc)
+        c.rect(wx0 - 12, wy0 - 12, wx1 + 12, wy1 + 12, fill=None, outline=bc, w=16.0)
+        c.line([(960, wy0), (960, wy1)], bc, 11.0)
+        c.line([(wx0, wy0 + 235), (wx1, wy0 + 235)], bc, 8.0)
+        # Curtain rail & softly gathered side drapes
+        drape_c = lerp_rgb(wall_col, border_col, 0.28)
+        c.rect(wx0 - 75, wy0 - 44, wx1 + 75, wy0 - 22, fill=rgba(lerp_rgb(border_col, (40, 36, 48), 0.35), 235), r=6.0)
+        for sx in (0, 1):
+            xa = wx0 - 52 if sx == 0 else wx1 + 52
+            xb = wx0 + 185 if sx == 0 else wx1 - 185
+            dir_s = 1 if sx == 0 else -1
+            c.poly([(xa, wy0 - 24), (xb, wy0 - 24), (xa + dir_s * 68, wy0 + 360), (xa + dir_s * 124, wy1 + 8), (xa, wy1 + 8)],
+                   fill=rgba(drape_c, 215))
+            for fold in range(3):
+                fx = xa + dir_s * (22 + fold * 32)
+                c.line([(fx, wy0 - 18), (xa + dir_s * (38 + fold * 16), wy0 + 340)], rgba(lerp_rgb(drape_c, (20, 20, 30), 0.25), 140), 3.0)
+        # Sill + shadow lip
+        sill_c = lerp_rgb(border_col, (236, 224, 210), 0.45)
+        c.rect(wx0 - 65, wy1 + 4, wx1 + 65, wy1 + 36, fill=rgba(sill_c, 245), r=4.0)
+        c.rect(wx0 - 65, wy1 + 36, wx1 + 65, wy1 + 48, fill=rgba(lerp_rgb(sill_c, (20, 18, 26), 0.35), 235))
+        # Potted plant on sill + cozy indoor wall sconce (opaque draw, no low-alpha Canvas overwrite)
+        px_p = wx0 + 165 if seed % 2 == 0 else wx1 - 165
+        c.poly([(px_p - 38, wy1 + 4), (px_p + 38, wy1 + 4), (px_p + 28, wy1 - 54), (px_p - 28, wy1 - 54)], fill=(208, 128, 102, 245))
+        for ang in (-0.85, -0.4, 0.0, 0.4, 0.85):
+            c.ell(px_p + math.sin(ang) * 48, wy1 - 80 - math.cos(ang) * 34, 18, 28, fill=(92, 158, 114, 240))
+        lx_s = 145 if seed % 2 else W - 145
+        c.rect(lx_s - 6, 480, lx_s + 6, 560, fill=rgba(border_col, 235), r=3.0)
+        c.poly([(lx_s - 34, 482), (lx_s + 34, 482), (lx_s + 22, 430), (lx_s - 22, 430)], fill=rgba(glow_col, 245))
         if weather == "rain":
-            for _ in range(26):
-                c.glow_dot(r.uniform(wx0 + 40, wx1 - 40), r.uniform(wy0 + 40, wy1 - 40), r.uniform(4, 10), glow_col, 115)
+            for _ in range(32):
+                c.glow_dot(r.uniform(wx0 + 40, wx1 - 40), r.uniform(wy0 + 40, wy1 - 40), r.uniform(4, 10), glow_col, 125)
         return c.composite_onto(img)
     if frame == "photo":
-        bg = ImageEnhance.Brightness(img.filter(ImageFilter.GaussianBlur(20))).enhance(0.58)
+        bg = ImageEnhance.Brightness(img.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(5)).resize((W, H), Image.BICUBIC)).enhance(0.56)
         if style == "ancient":
-            pw, ph = 1140, 660
-            brocade = Image.new("RGBA", (pw + 110, ph + 130), (222, 206, 178, 255))
+            pw, ph = 1100, 636
+            brocade = Image.new("RGBA", (pw + 120, ph + 140), (224, 208, 180, 255))
             bd = ImageDraw.Draw(brocade, "RGBA")
-            bd.rectangle([16, 16, pw + 94, ph + 114], outline=rgba(border_col, 175), width=4)
-            bd.rectangle([42, 42, pw + 68, ph + 88], outline=rgba(glow_col, 210), width=3)
-            brocade.paste(img.resize((pw, ph), Image.LANCZOS).convert("RGBA"), (55, 65))
-            bd.rectangle([0, 0, pw + 110, 22], fill=rgba(wall_col, 252))
-            bd.rectangle([0, ph + 108, pw + 110, ph + 130], fill=rgba(wall_col, 252))
+            bd.rectangle([16, 16, pw + 104, ph + 124], outline=rgba(border_col, 185), width=4)
+            bd.rectangle([42, 42, pw + 78, ph + 98], outline=rgba(glow_col, 215), width=3)
+            brocade.paste(img.resize((pw, ph), Image.LANCZOS).convert("RGBA"), (60, 70))
+            # Corner silk mounts & wooden scroll rollers
+            for cx_m, cy_m in ((44, 54), (pw + 76, 54), (44, ph + 86), (pw + 76, ph + 86)):
+                bd.rectangle([cx_m - 12, cy_m - 12, cx_m + 12, cy_m + 12], fill=(176, 56, 48, 225))
+            bd.rectangle([0, 0, pw + 120, 24], fill=rgba(wall_col, 252))
+            bd.rectangle([0, ph + 116, pw + 120, ph + 140], fill=rgba(wall_col, 252))
             out = bg.convert("RGBA")
             out.alpha_composite(brocade, ((W - brocade.width) // 2, (H - brocade.height) // 2 - 15))
             return out.convert("RGB")
         if style == "scifi":
-            pw, ph = 1180, 668
-            panel = Image.new("RGBA", (pw + 44, ph + 44), (10, 18, 36, 210))
-            panel.paste(img.resize((pw, ph), Image.LANCZOS).convert("RGBA"), (22, 22))
-            pd = ImageDraw.Draw(panel, "RGBA")
-            pd.rectangle([10, 10, pw + 34, ph + 34], outline=rgba(glow_col, 220), width=3)
             out = bg.convert("RGBA")
-            out.alpha_composite(panel, ((W - panel.width) // 2, (H - panel.height) // 2 - 15))
+            # Secondary rear holographic frame + primary crisp HUD frame
+            for pw, ph, ox, oy, ang, al in ((720, 412, 1340, 320, 6.0, 175), (1120, 634, 890, 525, -2.2, 235)):
+                panel = Image.new("RGBA", (pw + 44, ph + 44), (10, 18, 36, al))
+                panel.paste(img.resize((pw, ph), Image.LANCZOS).convert("RGBA"), (22, 22))
+                pd = ImageDraw.Draw(panel, "RGBA")
+                pd.rectangle([10, 10, pw + 34, ph + 34], outline=rgba(glow_col, 225), width=3)
+                pd.rectangle([18, 18, 64, 24], fill=rgba(border_col, 220))
+                panel = panel.rotate(ang, resample=Image.BICUBIC, expand=True)
+                out.alpha_composite(panel, (max(0, ox - panel.width // 2), max(0, oy - panel.height // 2)))
             return out.convert("RGB")
-        pw, ph = 1180, 680
-        card = Image.new("RGBA", (pw + 72, ph + 144), (248, 245, 238, 255))
-        card.paste(img.resize((pw, ph), Image.LANCZOS).convert("RGBA"), (36, 36))
-        card = card.rotate(r.uniform(-3.0, 3.0), resample=Image.BICUBIC, expand=True)
+        # Two angled Polaroids with soft drop shadows & subtle tape strips
         out = bg.convert("RGBA")
-        out.alpha_composite(card, ((W - card.width) // 2, (H - card.height) // 2 - 20))
+        ang1 = -4.2 if seed % 2 == 0 else 4.2
+        ang2 = 8.5 if seed % 2 == 0 else -8.5
+        specs_p = [
+            (660, 376, 1380 if seed % 2 == 0 else 540, 310, ang2, 0.88),
+            (1040, 592, 860 if seed % 2 == 0 else 1060, 530, ang1, 1.0),
+        ]
+        for pw, ph, cx_p, cy_p, ang, bright in specs_p:
+            card = Image.new("RGBA", (pw + 68, ph + 138), (250, 247, 240, 255))
+            pic_p = ImageEnhance.Brightness(img.resize((pw, ph), Image.LANCZOS)).enhance(bright).convert("RGBA")
+            card.paste(pic_p, (34, 34))
+            cd = ImageDraw.Draw(card, "RGBA")
+            cd.rectangle([34, 34, 34 + pw, 34 + ph], outline=(212, 206, 198, 220), width=2)
+            # Subtle translucent masking-tape strip at top center
+            cd.rectangle([pw // 2 - 48, 6, pw // 2 + 88, 30], fill=rgba(lerp_rgb(glow_col, (255, 248, 232), 0.55), 185))
+            card = card.rotate(ang, resample=Image.BICUBIC, expand=True)
+            sh = Image.new("RGBA", card.size, (0, 0, 0, 0))
+            sh.paste((14, 14, 24, 115), (0, 0), card.split()[3])
+            sh = sh.filter(ImageFilter.GaussianBlur(12))
+            px_i, py_i = cx_p - card.width // 2, cy_p - card.height // 2
+            sh_x, sh_y = px_i + 14, py_i + 18
+            if 0 <= sh_x < W and 0 <= sh_y < H:
+                out.alpha_composite(sh.crop((0, 0, min(sh.width, W - sh_x), min(sh.height, H - sh_y))), (sh_x, sh_y))
+            crop_x0 = max(0, -px_i)
+            crop_y0 = max(0, -py_i)
+            crop_x1 = min(card.width, W - px_i)
+            crop_y1 = min(card.height, H - py_i)
+            if crop_x1 > crop_x0 and crop_y1 > crop_y0:
+                out.alpha_composite(card.crop((crop_x0, crop_y0, crop_x1, crop_y1)), (max(0, px_i), max(0, py_i)))
         return out.convert("RGB")
     if frame == "split":
-        left = img.crop((0, 0, W // 2, H))
-        right = img.crop((int(W * 0.28), int(H * 0.14), int(W * 0.78), int(H * 0.86))).resize((W - W // 2, H), Image.LANCZOS)
+        left_im = img.crop((420, 0, 1500, H))
+        right_im = ImageEnhance.Color(img.crop((240, 90, 1320, H - 60)).resize((1080, H), Image.LANCZOS)).enhance(1.12)
         out = Image.new("RGB", (W, H))
-        out.paste(left, (0, 0))
-        out.paste(right, (W // 2, 0))
-        ImageDraw.Draw(out, "RGBA").rectangle([W // 2 - 4, 0, W // 2 + 4, H], fill=rgba(border_col, 225))
+        out.paste(right_im, (840, 0))
+        mask = Image.new("L", (W, H), 0)
+        x_top, x_bot = (1040, 860) if seed % 2 == 0 else (860, 1040)
+        ImageDraw.Draw(mask).polygon([(0, 0), (x_top, 0), (x_bot, H), (0, H)], fill=255)
+        shifted = Image.new("RGB", (W, H))
+        shifted.paste(left_im, (0, 0))
+        out.paste(shifted, (0, 0), mask)
+        d_sp = ImageDraw.Draw(out, "RGBA")
+        d_sp.line([(x_top, -10), (x_bot, H + 10)], fill=rgba(glow_col, 140), width=22)
+        d_sp.line([(x_top, -10), (x_bot, H + 10)], fill=(255, 255, 255, 240), width=10)
         return out
     if frame == "globe":
-        bg = ImageEnhance.Brightness(img.filter(ImageFilter.GaussianBlur(18))).enhance(0.52)
-        rad, cx, cy = 355, W // 2, H // 2 - 35
+        bg = ImageEnhance.Brightness(img.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(4.5)).resize((W, H), Image.BICUBIC)).enhance(0.50)
+        rad, cx, cy = 350, W // 2, H // 2 - 60
+        out = bg.convert("RGBA")
+        d = ImageDraw.Draw(out, "RGBA")
+        if style == "ancient":
+            mask = Image.new("L", (W, H), 0)
+            ImageDraw.Draw(mask).ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=255)
+            sphere = Image.new("RGB", (W, H), wall_col)
+            sphere.paste(img.crop((340, 0, 1580, H)).resize((rad * 2, rad * 2), Image.LANCZOS), (cx - rad, cy - rad))
+            out = Image.composite(sphere, bg, mask).convert("RGBA")
+            d = ImageDraw.Draw(out, "RGBA")
+            d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline=rgba(border_col, 230), width=12)
+            d.ellipse([cx - rad + 12, cy - rad + 12, cx + rad - 12, cy + rad - 12], outline=rgba(glow_col, 180), width=3)
+            d.rectangle([cx - 14, cy + rad - 4, cx + 14, cy + rad + 165], fill=rgba(wall_col, 248))
+            d.ellipse([cx - 22, cy + rad + 148, cx + 22, cy + rad + 178], fill=rgba(border_col, 240))
+            for dx_t in (-8, 0, 8):
+                d.line([(cx + dx_t, cy + rad + 170), (cx + dx_t * 1.8, cy + rad + 235)], fill=rgba(border_col, 230), width=4)
+            return out.convert("RGB")
+        # Wooden tabletop + shadow + snow globe dome + sculpted base + brass plaque
+        wood = (138, 102, 82) if style != "scifi" else (24, 34, 62)
+        d.rectangle([0, 845, W, H], fill=wood + (245,))
+        for gy in (885, 945, 1015):
+            d.line([(0, gy), (W, gy)], fill=rgba(lerp_rgb(wood, (20, 16, 28), 0.35), 180), width=3)
+        d.ellipse([cx - 340, 880, cx + 340, 980], fill=(16, 14, 24, 95))
         mask = Image.new("L", (W, H), 0)
         ImageDraw.Draw(mask).ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=255)
         sphere = Image.new("RGB", (W, H), wall_col)
-        sphere.paste(img.resize((rad * 2, rad * 2), Image.LANCZOS), (cx - rad, cy - rad))
-        out = Image.composite(sphere, bg, mask).convert("RGBA")
+        sphere.paste(img.crop((340, 0, 1580, H)).resize((rad * 2, rad * 2), Image.LANCZOS), (cx - rad, cy - rad))
+        out = Image.composite(sphere, out.convert("RGB"), mask).convert("RGBA")
         d = ImageDraw.Draw(out, "RGBA")
-        d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline=rgba(border_col, 220), width=7)
-        if style == "ancient":
-            d.rectangle([cx - 12, cy + rad - 4, cx + 12, cy + rad + 150], fill=rgba(wall_col, 245))
-            d.line([(cx, cy + rad + 145), (cx + 18, cy + rad + 195)], fill=rgba(border_col, 235), width=6)
-        else:
-            d.arc([cx - rad + 26, cy - rad + 26, cx + rad - 26, cy + rad - 26], 205, 255, fill=(255, 255, 255, 155), width=7)
+        for _ in range(72):
+            ang_s, dist_s = r.uniform(0, 6.283), rad * math.sqrt(r.random()) * 0.94
+            sx, sy, sr = cx + math.cos(ang_s) * dist_s, cy + math.sin(ang_s) * dist_s, r.uniform(2.5, 6.5)
+            d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 255, 255, r.randint(150, 245)))
+        d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline=(255, 255, 255, 230), width=8)
+        d.arc([cx - rad + 28, cy - rad + 28, cx + rad - 28, cy + rad - 28], 202, 254, fill=(255, 255, 255, 185), width=12)
+        d.arc([cx - rad + 52, cy - rad + 52, cx + rad - 52, cy + rad - 52], 22, 54, fill=(255, 255, 255, 115), width=7)
+        base_c = lerp_rgb(border_col, (60, 44, 52), 0.35) if style != "scifi" else (36, 52, 92)
+        d.polygon([(cx - 230, cy + rad - 28), (cx + 230, cy + rad - 28), (cx + 280, 920), (cx - 280, 920)], fill=rgba(base_c, 250))
+        d.rectangle([cx - 290, 910, cx + 290, 938], fill=rgba(lerp_rgb(base_c, (20, 18, 28), 0.35), 252))
+        d.rounded_rectangle([cx - 120, 822, cx + 120, 872], radius=8, fill=rgba(glow_col, 235), outline=rgba(border_col, 220), width=3)
         return out.convert("RGB")
     if frame == "memory":
         out = Image.blend(img, img.filter(ImageFilter.GaussianBlur(2.0)), 0.36)
         arr = np.asarray(out, dtype=np.float32)
         x = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
-        leak = np.exp(-((x - (0.08 if seed % 2 == 0 else 0.92)) ** 2) / 0.045) * 0.22
+        y = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+        leak = np.exp(-((x - (0.08 if seed % 2 == 0 else 0.92)) ** 2) / 0.045) * 0.24
         warm = np.array(glow_col, np.float32)[None, None, :]
-        return Image.fromarray(np.clip(arr + (warm - arr) * leak[:, :, None], 0, 255).astype(np.uint8), "RGB")
+        arr = arr + (warm - arr) * leak[:, :, None]
+        # Subtle radial nostalgic fade at edges
+        rad_m = np.clip(((x - 0.5) ** 2 * 1.4 + (y - 0.5) ** 2 * 1.4 - 0.18) * 0.42, 0.0, 0.36)
+        paper = np.array((250, 242, 228), np.float32)[None, None, :]
+        arr = arr * (1.0 - rad_m[:, :, None]) + paper * rad_m[:, :, None]
+        out_im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+        d_mem = ImageDraw.Draw(out_im, "RGBA")
+        for _ in range(8):
+            sx = r.uniform(110, W - 110)
+            d_mem.line([(sx, r.uniform(0, 280)), (sx + r.uniform(-5, 5), r.uniform(620, H))], fill=(255, 252, 240, 56), width=2)
+        return out_im
     if frame == "tilt":
         rot = img.rotate(4.5 if (seed % 2 == 0) else -4.5, resample=Image.BICUBIC, expand=False)
         mx, my = int(W * 0.07), int(H * 0.07)

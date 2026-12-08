@@ -1405,3 +1405,44 @@ def test_api_draws_claude_svg_and_keeps_it(client, root, monkeypatch):
     monkeypatch.setattr(card_gemini_svg, "resvg_py", None)
     r3 = _post(client, "/api/mv/cards/draw", slug=slug, slot=slots[0], tone="fresh", style="claude_svg", redraw=True)
     assert r3.status_code == 503 and "install.bat" in r3.json().get("detail", "")
+
+
+def test_gemini_svg_enriched_props_poses_and_frames():
+    """Expanded native SVG props, expressive poses (hands/hug/sit/lean/pray/wave/dance), special frames
+    (still/over/mirror/window/photo/globe/split/memory), and determinism across all 4極簡_SVG engines."""
+    from app.mvstudio import card_gemini_svg
+
+    world = cardworld.make_world(123, "premium")
+    svg_styles = tuple(cards.GEMINI_SVG_VARIANTS.keys())
+
+    # 1. Expanded native SVG props render distinctly from prop='none' across all 4 SVG styles
+    new_props = ("notes", "plane", "kite", "clover", "frames", "cat", "hourglass", "phone", "key", "rays", "dream", "dots")
+    for idx, pr in enumerate(new_props):
+        assert pr in card_gemini_svg.NATIVE_SVG_PROPS
+        st = svg_styles[idx % len(svg_styles)]
+        base = cards.draw("w2|park|day|clear|solo_front|none|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st)
+        with_prop = cards.draw(f"w2|park|day|clear|solo_front|{pr}|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st)
+        assert with_prop.size == (1920, 1080) and with_prop.mode == "RGB"
+        assert with_prop.tobytes() != base.tobytes(), (st, pr)
+
+    # 2. Expressive poses visibly alter rendered pixels vs neutral stand on every SVG engine
+    for st in svg_styles:
+        duo_base = cards.draw("w2|park|sunset|clear|duo_front|none|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st).tobytes()
+        for subj in ("duo_hands", "duo_hug", "duo_sit", "duo_lean", "duo_dance"):
+            im = cards.draw(f"w2|park|sunset|clear|{subj}|none|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st)
+            assert im.tobytes() != duo_base, (st, subj)
+        solo_base = cards.draw("w2|park|sunset|clear|solo_front|none|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st).tobytes()
+        for subj in ("solo_pray", "solo_wave", "solo_open"):
+            im = cards.draw(f"w2|park|sunset|clear|{subj}|none|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st)
+            assert im.tobytes() != solo_base, (st, subj)
+
+    # 3. Special frames (still, over, mirror, window, photo, globe, split, memory) & determinism
+    for idx, fr in enumerate(("still", "over", "mirror", "window", "photo", "globe", "split", "memory")):
+        st = svg_styles[idx % len(svg_styles)]
+        sp = f"w2|sea|sunset|clear|duo_front|coffee|{fr}|c|0|smile.1.m"
+        im1 = cards.draw(sp, 0, "fresh", 123, world, style=st)
+        im2 = cards.draw(sp, 0, "fresh", 123, world, style=st)
+        assert im1.size == (1920, 1080) and im1.mode == "RGB"
+        assert im1.tobytes() == im2.tobytes(), (st, fr)
+        mid_im = cards.draw("w2|sea|sunset|clear|duo_front|coffee|mid|c|0|smile.1.m", 0, "fresh", 123, world, style=st)
+        assert im1.tobytes() != mid_im.tobytes(), (st, fr)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- MV picture cards (`極簡_SVG` & `card_gemini`): enrich element density, storytelling props, and character
+  expressiveness across all 4 vector styles (`svg_modern`, `svg_ancient`, `svg_cute`, `svg_scifi`) and all 16 shared
+  architectural worlds (`card_gemini_svg_worlds.py`), while preserving Gemini's signature lighting and gradient
+  polish: expanded `NATIVE_SVG_PROPS` (notes, paper planes, kites, four-leaf clovers, hanging Polaroids, cats,
+  light rays, speech/dream bubbles, hourglasses, keys, phones, diaries, doors), full pose/arm rendering for
+  `duo_hands`/`duo_hug`/`duo_sit`/`duo_lean`/`solo_pray`/`solo_wave`/`solo_dance` with song-consistent hairstyle
+  variety, style-matched benches & ambient edge enrichment, and upgraded `still`, `over`, `mirror` (true rippled
+  water reflection), `window`, `photo`, `globe`, `split`, and `memory` frames (`tests/test_mv_cards.py`).
 - Sing page, offline post-production bus: sum vocals and backing linearly in 32-bit float (`offline: true` in
   `createRecordingMix` and `fixedRecordingMix`), removing the shared `-2 dBFS / 20:1` compressor from offline
   renders so loud vocal peaks no longer pump the backing track; `normalizeAudioBuffer()` now handles up to
