@@ -12,7 +12,7 @@ const DELAY_KEY='sign2mv.segment-delay.v1';
 export function createSegmentRecording(options) {
   const $=id=>document.getElementById('segment-'+id),store=options.recording.store;
   const sectionHome=document.createComment('segment controls home');$('section').before(sectionHome);
-  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,partOptionsKey=null;
+  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,partOptionsKey=null,boundaryOptionsKey=null;
   let work=false,capture=null,serial=0,loading=0,ending=Promise.resolve(),loop=false,previewEnd=null,audioEnd=null,trial=null,trialURL=null,conflict=false;
   let takeURL=null,takeRequest=0,takeLoading=false,takeSourceId=null,takeMode='mix';
   const takeModeIds=['take-mode-selected'];
@@ -30,6 +30,21 @@ export function createSegmentRecording(options) {
   const visibleSelection=()=>{
     const value=$('part').value,index=Number(value);
     return value!==''&&Number.isInteger(index)&&draft?.parts[index]?index:null;
+  };
+  const visibleBoundary=()=>{
+    const value=$('boundary').value,index=Number(value);
+    return value!==''&&Number.isInteger(index)&&index>=1&&index<(draft?.parts?.length||0)?index:null;
+  };
+  const defaultBoundaryFor=index=>draft&&draft.parts.length>1?Math.min(draft.parts.length-1,Math.max(1,index+1)):1;
+  const selectSegmentIndex=index=>{
+    if(!draft||!Number.isInteger(index)||index<0||index>=draft.parts.length)return;
+    selected=index;boundary=defaultBoundaryFor(index);loop=false;render();
+  };
+  const selectBoundaryIndex=(index,{renderNow=true}={})=>{
+    if(!draft||draft.parts.length<=1||!Number.isInteger(index)||index<1||index>=draft.parts.length)return;
+    const changed=boundary!==index;boundary=index;
+    if(changed||(selected!==index-1&&selected!==index)){selected=index-1;loop=false;}
+    if(renderNow)render();
   };
   const takeName=row=>{
     const name=row.segmentTake?.name;
@@ -253,16 +268,19 @@ export function createSegmentRecording(options) {
     // Player/inventory updates must not rebuild an open native selection menu.
     if(choices!==partOptionsKey){$('part').replaceChildren();draft.parts.forEach((p,i)=>option($('part'),String(i),`${p.name} · ${fmt(p.start)}–${fmt(p.end)}`));partOptionsKey=choices;}
     if($('part').value!==String(selected))$('part').value=String(selected);
-    $('name').value=p.name;$('boundary').replaceChildren();draft.parts.slice(1).forEach((p,i)=>option($('boundary'),String(i+1),`${i+1}｜${fmt(p.start)}`));$('boundary').value=String(boundary);
+    $('name').value=p.name;
     const hasBoundary=draft.parts.length>1;
+    const boundaryChoices=JSON.stringify(draft.parts.slice(1).map((partItem,i)=>[i+1,partItem.start]));
+    if(boundaryChoices!==boundaryOptionsKey){$('boundary').replaceChildren();draft.parts.slice(1).forEach((partItem,i)=>option($('boundary'),String(i+1),`${i+1}（第 ${i+1}／${i+2} 段）｜${fmt(partItem.start)}`));boundaryOptionsKey=boundaryChoices;}
+    if(hasBoundary&&$('boundary').value!==String(boundary))$('boundary').value=String(boundary);
     for(const id of ['boundary','boundary-time','step','earlier','later','boundary-play','merge','merge-all'])$(id).disabled=locked||!hasBoundary;
     $('boundary-time').value=hasBoundary?fmt(draft.parts[boundary].start):'00:00.000';$('undo').disabled=locked||(!history.length&&!hasBoundary);
     $('timeline').replaceChildren();
     draft.parts.forEach((p,i)=>{
-      const b=document.createElement('button');const partOrig=isOriginalSegmentSource(p.takeId);b.type='button';b.className='segment-block'+(i===selected?' selected':'')+(partOrig?' use-original':'')+(capture&&capture.partId===p.id?' recording':'');b.style.width=(p.end-p.start)/draft.duration*100+'%';b.textContent=partOrig?`${i+1} 原`:String(i+1);b.title=`${p.name} ${fmt(p.start)}–${fmt(p.end)}${partOrig?'（使用原音檔）':''}`;b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(i===selected));b.disabled=locked;b.onclick=()=>{selected=i;render();};$('timeline').append(b);
-      if(i){const marker=document.createElement('button');marker.type='button';marker.className='segment-marker';marker.style.left=p.start/draft.duration*100+'%';marker.setAttribute('aria-label',`拖曳分界 ${i}，${fmt(p.start)}`);marker.disabled=locked;marker.textContent='│';marker.onclick=()=>{boundary=i;render();};
-        marker.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();boundary=i;change(()=>moveBoundary(draft,i,p.start+(e.key==='ArrowRight'?1:-1)*Number($('step').value)));}};
-        marker.onpointerdown=e=>{if(locked)return;e.preventDefault();marker.setPointerCapture(e.pointerId);const rect=$('timeline').getBoundingClientRect();let t=p.start;marker.onpointermove=ev=>{t=Math.max(draft.parts[i-1].start+.1,Math.min(p.end-.1,(ev.clientX-rect.left)/rect.width*draft.duration));marker.style.left=t/draft.duration*100+'%';$('boundary-time').value=fmt(t);};marker.onpointerup=()=>{marker.onpointermove=null;boundary=i;change(()=>moveBoundary(draft,i,t));};marker.onpointercancel=()=>render();};$('timeline').append(marker);}
+      const b=document.createElement('button');const partOrig=isOriginalSegmentSource(p.takeId);b.type='button';b.className='segment-block'+(i===selected?' selected':'')+(partOrig?' use-original':'')+(capture&&capture.partId===p.id?' recording':'');b.style.width=(p.end-p.start)/draft.duration*100+'%';b.textContent=partOrig?`${i+1} 原`:String(i+1);b.title=`${p.name} ${fmt(p.start)}–${fmt(p.end)}${partOrig?'（使用原音檔）':''}`;b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(i===selected));b.disabled=locked;b.onclick=()=>{if(busy()||conflict)return;selectSegmentIndex(i);};$('timeline').append(b);
+      if(i){const marker=document.createElement('button');marker.type='button';marker.className='segment-marker'+(i===boundary?' selected':'');marker.style.left=p.start/draft.duration*100+'%';marker.title=`${i}（第 ${i}／${i+1} 段）｜${fmt(p.start)}`;marker.setAttribute('aria-label',`拖曳分界 ${i}，${fmt(p.start)}`);marker.setAttribute('aria-pressed',String(i===boundary));marker.disabled=locked;marker.textContent='│';marker.onclick=()=>{if(busy()||conflict)return;selectBoundaryIndex(i);};
+        marker.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();selectBoundaryIndex(i,{renderNow:false});change(()=>moveBoundary(draft,i,p.start+(e.key==='ArrowRight'?1:-1)*Number($('step').value)));}};
+        marker.onpointerdown=e=>{if(locked)return;e.preventDefault();marker.setPointerCapture(e.pointerId);const rect=$('timeline').getBoundingClientRect();let t=p.start;marker.onpointermove=ev=>{t=Math.max(draft.parts[i-1].start+.1,Math.min(p.end-.1,(ev.clientX-rect.left)/rect.width*draft.duration));marker.style.left=t/draft.duration*100+'%';$('boundary-time').value=fmt(t);};marker.onpointerup=()=>{marker.onpointermove=null;selectBoundaryIndex(i,{renderNow:false});change(()=>moveBoundary(draft,i,t));};marker.onpointercancel=()=>render();};$('timeline').append(marker);}
     });
     const eligible=validRows();
     $('take').replaceChildren();option($('take'),'','尚未選用錄音／未錄處留空');option($('take'),ORIGINAL_SEGMENT_SOURCE,'🎵 使用原音檔（含配樂、原唱與和音）');
@@ -300,7 +318,7 @@ export function createSegmentRecording(options) {
   }
   function referenceChanged(){
     const ref=reference(),next=ref?.cacheId||null;if(next===key){render();return;}
-    serial++;loading++;enabled=false;loop=false;previewEnd=null;invalidate();key=next;draft=null;rows=[];history=[];selected=0;boundary=1;conflict=false;clearResult('');
+    serial++;loading++;enabled=false;loop=false;previewEnd=null;invalidate();key=next;draft=null;rows=[];history=[];selected=0;boundary=1;partOptionsKey=null;boundaryOptionsKey=null;conflict=false;clearResult('');
     if(next){try{
       savedText=localStorage.getItem(storageKey());
       const {undoHistory=[],savedAt:ignoredSavedAt,...stored}=savedText?JSON.parse(savedText):segmentDraft(ref);
@@ -309,6 +327,7 @@ export function createSegmentRecording(options) {
       draft.baseId=null;
       if(draft.key!==next||Math.abs(draft.duration-ref.duration)>.01)throw Error('歌曲範圍與草稿不同，請載入原先版本。');
       try{selected=Math.max(0,draft.parts.findIndex(p=>p.id===localStorage.getItem(selectionKey())));}catch{}
+      boundary=defaultBoundaryFor(selected);
       // Old drafts have no history. Invalid history must not prevent loading the saved draft.
       try{history=Array.isArray(undoHistory)?undoHistory.slice(-40).map(item=>{
         const {undoHistory:ignored,...snapshot}=item;validateSegmentDraft(snapshot);
@@ -516,10 +535,14 @@ export function createSegmentRecording(options) {
   action('download',async()=>{if(!trial||busy())return;work=true;render();options.changed();try{await latestTrialMix();const url=URL.createObjectURL(trial.mix),a=document.createElement('a');a.href=url;a.download=trial.meta.title.replace(/[\\/:*?"<>|]/g,'_')+`-${trial.meta.mode}-${trial.meta.appliedDelayMs}ms.wav`;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}finally{work=false;render();options.changed();}});
   function selectPart(){
     if(busy()||conflict){render();return;}
-    const index=visibleSelection();if(index!==null)selected=index;loop=false;render();
+    const index=visibleSelection();if(index!==null)selectSegmentIndex(index);else{loop=false;render();}
+  }
+  function selectBoundary(){
+    if(busy()||conflict){render();return;}
+    const index=visibleBoundary();if(index!==null)selectBoundaryIndex(index);else render();
   }
   $('part').oninput=selectPart;$('part').onchange=selectPart;
-  $('boundary').onchange=()=>{boundary=Number($('boundary').value);render();};
+  $('boundary').oninput=selectBoundary;$('boundary').onchange=selectBoundary;
   $('name').onchange=()=>change(()=>{const name=$('name').value.trim();part().autoName=!name;part().name=name||`第 ${selected+1} 段`;});$('boundary-time').onchange=()=>change(()=>moveBoundary(draft,boundary,parseSegmentTime($('boundary-time').value)));
   $('take').onchange=()=>change(()=>{part().takeId=$('take').value||null;});
   $('seek').oninput=()=>{$('position').textContent=fmt(Number($('seek').value));};$('seek').onchange=()=>{options.player()?.seekTo?.(Number($('seek').value),true);};

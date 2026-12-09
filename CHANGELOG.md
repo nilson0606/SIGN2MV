@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+- Sing page, segment recording UI (`web/sing/recording-segment-ui.mjs`, `web/sing/style.css`,
+  `web/sing/i18n-catalog.mjs`): synchronize selected segment (`#segment-part` / `.segment-block` / persisted
+  selection) and fine-tune boundary (`#segment-boundary` / `#segment-boundary-time` / `.segment-marker`)
+  bidirectionally so switching segments updates the boundary selector and switching boundaries jumps to the
+  corresponding segment; highlight the active `.segment-marker.selected` on the timeline; cache
+  `#segment-boundary` `<option>` nodes to avoid resetting an open native dropdown during renders; and show
+  adjacent segment numbers (`6（第 6／7 段）｜mm:ss.sss`, English template `6 (Seg 6/7) | mm:ss.sss`), verified by
+  `tests/test_sing_segment_ui.py`.
+
+### Added / Changed
 - MV picture cards (`極簡_SVG` & `card_gemini`): enrich element density, storytelling props, and character
   expressiveness across all 4 vector styles (`svg_modern`, `svg_ancient`, `svg_cute`, `svg_scifi`) and all 16 shared
   architectural worlds (`card_gemini_svg_worlds.py`), while preserving Gemini's signature lighting and gradient

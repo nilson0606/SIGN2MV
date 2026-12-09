@@ -84,6 +84,11 @@ main{max-width:1360px}
 @media (prefers-reduced-motion:reduce){#segment-timeline .segment-block.recording{animation:none;filter:brightness(1.3);box-shadow:inset 0 0 0 3px rgba(255,255,255,.9)}}
 .segment-timeline .segment-marker{position:absolute;top:-8px;bottom:-8px;transform:translateX(-50%);width:18px;min-height:54px;padding:0;border-radius:4px;background:transparent;color:var(--accent);font-size:28px;cursor:ew-resize;touch-action:none;z-index:1}
 .segment-timeline .segment-marker:focus-visible,.segment-timeline .segment-marker:hover{background:var(--input-bg)}
+#segment-timeline .segment-marker{background:transparent;background-image:none;color:var(--soft);opacity:.85;box-shadow:none;text-shadow:none;border:0}
+#segment-timeline .segment-marker:focus-visible,#segment-timeline .segment-marker:hover{background:rgba(121,226,242,.22);color:var(--accent);opacity:1}
+#segment-timeline .segment-marker.selected{background:#f59e0b;color:#1b1204;opacity:1;z-index:2;box-shadow:0 0 0 2px rgba(245,158,11,.35)}
+:root[data-theme="warm"] #segment-timeline .segment-marker:focus-visible,:root[data-theme="warm"] #segment-timeline .segment-marker:hover{background:rgba(255,194,138,.22)}
+:root[data-theme="warm"] #segment-timeline .segment-marker.selected{background:#38bdf8;color:#082032;box-shadow:0 0 0 2px rgba(56,189,248,.35)}
 #segment-tools[hidden],#segment-whole[hidden],#segment-open[hidden]{display:none}
 @media(max-width:500px){.segment-section .segment-fields{grid-template-columns:1fr}.segment-section .button-row button{flex-basis:40%}}
 
