@@ -339,3 +339,37 @@ assert.equal(translateMessage('6（第 6／7 段）｜02:54.601', 'en'), '6 (Seg
 for (const fn of winListeners.get('pagehide') || []) fn();
 """
     )
+
+
+def test_sing_post_audio_prominent_player_box_and_i18n() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const singDir = process.argv[1];
+const html = fs.readFileSync(path.join(singDir, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(singDir, 'style.css'), 'utf8');
+const postJs = fs.readFileSync(path.join(singDir, 'recording-post.mjs'), 'utf8');
+
+for (const id of ['post-audio-box', 'post-audio-badge', 'post-audio-title', 'post-audio', 'post-audio-note']) {
+  assert.ok(html.includes(`id="${id}"`), `Missing #${id} in web/sing/index.html`);
+}
+for (const token of ['#post-audio-box{', '#post-audio-box.is-fresh{', '#post-audio-box.is-playing{', '@keyframes post-audio-ready{', 'prefers-reduced-motion']) {
+  assert.ok(css.includes(token), `Missing ${token} in web/sing/style.css`);
+}
+assert.ok(postJs.includes('function showPostAudio('), 'Missing showPostAudio helper in recording-post.mjs');
+assert.ok(postJs.includes("scrollIntoView({behavior:'smooth',block:'center'})"), 'Missing smooth scrollIntoView in showPostAudio');
+assert.ok(postJs.includes('focus?.({preventScroll:true})'), 'Missing focus({preventScroll:true}) in showPostAudio');
+assert.ok(postJs.includes('fresh:true,scroll:true'), 'Missing fresh/scroll flags after post-remix save');
+assert.ok(postJs.includes("box.classList.remove('is-fresh','is-playing')"), 'clearAudio must reset post-audio-box state');
+
+const { translateMessage } = await import(pathToFileURL(path.join(singDir, 'i18n.mjs')).href);
+assert.equal(translateMessage('成品試聽', 'en'), 'Mix preview');
+assert.equal(translateMessage('✨ 合成完成 · 立即試聽成品', 'en'), '✨ Mix rendered · Play below to audition');
+assert.equal(translateMessage('▶ 成品試聽', 'en'), '▶ Full mix preview');
+assert.equal(translateMessage('▶ 純人聲試聽', 'en'), '▶ Vocals-only preview');
+"""
+    )

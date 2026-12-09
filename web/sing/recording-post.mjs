@@ -49,7 +49,27 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   const mv=createMV({beforePlay:()=>{clearAudio();pause();mvLibrary?.stopPreview();}});
   const mvLibrary=createMVLibrary({beforePlay:()=>{clearAudio();mv.pause();pause();}});
   const status=text=>{$(statusTarget).textContent=text;};
-  function clearAudio(){audition?.stop();const a=$('post-audio');a.pause();a.removeAttribute('src');a.load();a.hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
+  function clearAudio(){
+    audition?.stop();
+    const a=$('post-audio'),box=$('post-audio-box'),note=$('post-audio-note');
+    a.pause();a.removeAttribute('src');a.load();a.hidden=true;
+    if(box){box.hidden=true;box.classList.remove('is-fresh','is-playing');}
+    if(note){note.hidden=true;note.textContent='';}
+    if(url)URL.revokeObjectURL(url);url=null;
+  }
+  function showPostAudio(blob,{badge='成品試聽',title='',note='',fresh=false,scroll=false}={}){
+    url=URL.createObjectURL(blob);
+    const a=$('post-audio'),box=$('post-audio-box'),badgeEl=$('post-audio-badge'),titleEl=$('post-audio-title'),noteEl=$('post-audio-note');
+    a.src=url;a.hidden=false;
+    if(badgeEl)badgeEl.textContent=badge;
+    if(titleEl)titleEl.textContent=title;
+    if(noteEl){noteEl.textContent=note;noteEl.hidden=!note;}
+    if(box){
+      box.hidden=false;box.classList.remove('is-playing','is-fresh');
+      if(fresh){void box.offsetWidth;box.classList.add('is-fresh');}
+    }
+    if(scroll){(box||a).scrollIntoView({behavior:'smooth',block:'center'});a.focus?.({preventScroll:true});}
+  }
   function matchingMasterPreset(effects,softening='off'){
     const {rescue:_rescue,...rest}=effects??{};
     const norm=vocalEffects({...rest,regions:[],fades:[],effectRegions:[]});
@@ -284,8 +304,9 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   function referenceChanged(){if(!busy)applyFilter({keepSelection:true});else controls();}
   async function run(action,target='post-status'){if(busy||!selected)return;statusTarget=target;busy=true;controls();try{const row=selected;await stop();pause();if(row)await action(row);}catch(error){status(error.message);}finally{busy=false;controls();statusTarget='post-status';}}
   $('selected-recording-preview').addEventListener('click',()=>run(async row=>{
-    clearAudio();url=URL.createObjectURL(await store.blob(row));
-    $('post-audio').src=url;$('post-audio').hidden=false;await $('post-audio').play();
+    clearAudio();
+    showPostAudio(await store.blob(row),{badge:'▶ 成品試聽',title:row.title+recordingEffectsSuffix(row)+recordingSofteningSuffix(row)+recordingDelaySuffix(row)});
+    await $('post-audio').play();
     status('正在試聽：'+row.title+recordingEffectsSuffix(row)+recordingSofteningSuffix(row)+recordingDelaySuffix(row));
   }));
   $('selected-recording-voice').addEventListener('click',()=>run(async row=>{
@@ -306,7 +327,8 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
         blob=wavBlob(await remixRecording(raw,[],singerOnly,delayMs,{softening:row.vocalSoftening?.strength||'off',volume:row.postVolume,effects:row.vocalEffects,progress:status}));
       }finally{await context.close();}
     }
-    url=URL.createObjectURL(blob);$('post-audio').src=url;$('post-audio').hidden=false;await $('post-audio').play();
+    showPostAudio(blob,{badge:'▶ 純人聲試聽',title:row.title+recordingEffectsSuffix(row)+recordingSofteningSuffix(row)+recordingDelaySuffix(row)});
+    await $('post-audio').play();
     status('只聽人聲：'+row.title+recordingEffectsSuffix(row)+recordingSofteningSuffix(row)+recordingDelaySuffix(row)+'（已保存的效果）');
   }));
   $('selected-recording-download').addEventListener('click',()=>run(async row=>{
@@ -348,7 +370,8 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     });
   });
   $('post-filter-current')?.addEventListener('change',()=>{applyFilter({keepSelection:true});window.dispatchEvent(new Event('recording-post-scope-changed'));});
-  $('post-audio').addEventListener('play',()=>{audition?.stop();pause();});
+  $('post-audio').addEventListener('play',()=>{audition?.stop();pause();$('post-audio-box')?.classList.remove('is-fresh');$('post-audio-box')?.classList.add('is-playing');});
+  for(const ev of ['pause','ended'])$('post-audio').addEventListener(ev,()=>{$('post-audio-box')?.classList.remove('is-playing');});
   $('post-recording').addEventListener('change',choose);
   $('score-recording').addEventListener('change',()=>{$('post-recording').value=$('score-recording').value;choose();});
   $('post-delay').addEventListener('input',()=>{$('remix-delay').value=$('post-delay').value;});
@@ -469,8 +492,10 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
       result.balance=structuredClone(row.balance);
       if(row.fixedMixGains)result.fixedMixGains=structuredClone(row.fixedMixGains);
       result.sourceSeconds=row.sourceSeconds??row.seconds;
-      await store.saveRemix(result,blob,rawBlob);refresh(await store.list());$('post-recording').value=result.id;choose({preserveComparison:true});clearAudio();url=URL.createObjectURL(blob);$('post-audio').src=url;$('post-audio').hidden=false;
-      status(`已另存校正後錄音${softening.id==='off'?'':`（歌聲柔化：${softening.label}）`} · 歌唱者 ${volume.voice}%${row.mode==='mix'?` · 配樂／和音 ${volume.backing}%`:''}，請按播放器試聽；可轉 MP3。原錄音保留，這筆成品也可繼續後製。`);
+      const doneText=`已另存校正後錄音${softening.id==='off'?'':`（歌聲柔化：${softening.label}）`} · 歌唱者 ${volume.voice}%${row.mode==='mix'?` · 配樂／和音 ${volume.backing}%`:''}，請按播放器試聽；可轉 MP3。原錄音保留，這筆成品也可繼續後製。`;
+      await store.saveRemix(result,blob,rawBlob);refresh(await store.list());$('post-recording').value=result.id;choose({preserveComparison:true});clearAudio();
+      showPostAudio(blob,{badge:'✨ 合成完成 · 立即試聽成品',title:result.title+recordingEffectsSuffix(result)+recordingSofteningSuffix(result)+recordingDelaySuffix(result),note:doneText,fresh:true,scroll:true});
+      status(doneText);
       window.dispatchEvent(new Event('recording-post-saved'));
     }finally{await context.close();}
   }));

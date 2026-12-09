@@ -1791,6 +1791,10 @@ export const messages = {
   "無效的自動補救開關設定。": "Invalid auto-rescue toggle settings.",
   "人聲頻譜補救": "Adaptive vocal spectral rescue",
   "自動平衡音量瑕疵": "Adaptive vocal dynamics rescue",
+  "成品試聽": "Mix preview",
+  "✨ 合成完成 · 立即試聽成品": "✨ Mix rendered · Play below to audition",
+  "▶ 成品試聽": "▶ Full mix preview",
+  "▶ 純人聲試聽": "▶ Vocals-only preview",
 };
 
 export const templates = [

@@ -13,6 +13,12 @@
   `tests/test_sing_segment_ui.py`.
 
 ### Added / Changed
+- Sing page, post-production play bar visibility (`web/sing/index.html`, `web/sing/style.css`,
+  `web/sing/recording-post.mjs`, `web/sing/i18n-catalog.mjs`): wrap `#post-audio` in `#post-audio-box` with a
+  distinct border, status badge (`✨ 合成完成 · 立即試聽成品`), track title, inline result summary
+  (`#post-audio-note`), active-play ring (`is-playing`), and subtle pulse (`is-fresh`, respecting
+  `prefers-reduced-motion`), and smoothly scroll/focus the player box into view right after post-production
+  remixing (`#post-remix`) completes (`tests/test_sing_segment_ui.py`).
 - MV picture cards (`極簡_SVG` & `card_gemini`): enrich element density, storytelling props, and character
   expressiveness across all 4 vector styles (`svg_modern`, `svg_ancient`, `svg_cute`, `svg_scifi`) and all 16 shared
   architectural worlds (`card_gemini_svg_worlds.py`), while preserving Gemini's signature lighting and gradient

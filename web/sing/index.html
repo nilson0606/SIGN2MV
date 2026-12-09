@@ -292,7 +292,14 @@
     <p id="post-clear-result" class="status recording-action-result" role="status" hidden></p>
     <p id="mv-clear-result" class="status recording-action-result" role="status" hidden></p>
     <p id="post-preview-help" class="help">「試聽」播放完整成品；「只聽人聲」播放歌唱者音軌，不加入配樂／和音，沿用這筆錄音已保存的音量、延時與柔化設定。更改後製設定後需先重新合成，才能試聽新效果。</p>
-    <audio id="post-audio" controls hidden></audio>
+    <div id="post-audio-box" class="post-audio-box" hidden>
+      <div class="post-audio-head">
+        <span id="post-audio-badge" class="post-audio-badge">成品試聽</span>
+        <strong id="post-audio-title" class="post-audio-title" data-i18n-user=""></strong>
+      </div>
+      <audio id="post-audio" controls hidden></audio>
+      <p id="post-audio-note" class="help post-audio-note" hidden></p>
+    </div>
         <details id="mv-panel" class="post-effects" hidden>
           <summary><strong>翻唱 MV｜歌名・翻唱者・節奏畫面</strong></summary>
           <p id="mv-source" class="help">使用選取的已保存錄音製作 MV。</p>
