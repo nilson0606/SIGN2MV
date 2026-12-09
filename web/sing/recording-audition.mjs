@@ -1,52 +1,343 @@
 // Temporary A/B renders share a source-time interval. They never write to the archive.
-import {reverbSpaces} from './recording-soften.mjs';
-import {recordingEmotionLabel} from './recording-scenes.mjs';
+import {reverbSpaces,reverbSpacePresets,specialFxPresets,specialFxGroups,vocalEffects} from './recording-soften.mjs';
+import {recordingEmotionLabel,recordingEmotions,matchingRecordingEmotion} from './recording-scenes.mjs';
+import {recordingVolume} from './recording-mix.mjs';
 import {wavBlob} from './recording-process.mjs';
 const $=id=>document.getElementById('post-audition-'+id);
-// Compare displayed settings, including inactive effect parameters, without touching audio.
-export function settingDifferences(a,b,{includeBacking=true}={}){
-  const rows=[],add=(label,left,right,format=String)=>{if(left!==right)rows.push({label,a:left==null?'未設定':format(left),b:right==null?'未設定':format(right)});};
-  const unit=suffix=>value=>`${value}${suffix}`,signed=suffix=>value=>`${value>0?'+':''}${value}${suffix}`;
-  const strength=value=>({off:'關閉',light:'輕度',medium:'中度',strong:'強穩'})[value]??value;
-  add('歌唱者音量',a.volume?.voice??100,b.volume?.voice??100,unit('%'));
-  if(includeBacking)add('配樂／和音音量',a.volume?.backing??100,b.volume?.backing??100,unit('%'));
-  add('歌聲延時校正',a.delayMs??0,b.delayMs??0,signed(' ms'));
-  add('歌聲柔化',a.softening??'off',b.softening??'off',strength);
-  add('人聲情緒',recordingEmotionLabel(a),recordingEmotionLabel(b));
+const unit=suffix=>value=>`${value}${suffix}`;
+const signed=suffix=>value=>`${value>0?'+':''}${value}${suffix}`;
+const strength=value=>({off:'關閉',light:'輕度',medium:'中度',strong:'強穩'})[value]??value;
+const strengthOptions=[['off','關閉'],['light','輕度'],['medium','中度'],['strong','強穩']];
+const activeSpaces=['studio','room','plate','hall','church','dream'];
+
+function ensureEffects(s){return (s.effects??={});}
+function ensureCleanup(s){const fx=ensureEffects(s);return (fx.cleanup??={noise:0,deess:0,deessHz:6000,breath:0});}
+function ensureRescue(s){const fx=ensureEffects(s);return (fx.rescue??={});}
+function ensurePitch(s){const fx=ensureEffects(s);return (fx.pitchCorrection??={amount:0,target:'chromatic',speedMs:120,preserveVibrato:true});}
+function ensureEq(s){const fx=ensureEffects(s);return (fx.eq??={low:0,mid:0,high:0});}
+function ensureReverbOptions(s){const fx=ensureEffects(s);return (fx.reverbOptions??={space:'classic',decay:.8,preDelayMs:15});}
+function ensureReverbTone(s){const fx=ensureEffects(s);return (fx.reverbTone??={brightness:0,width:100});}
+function ensureEcho(s){const fx=ensureEffects(s);return (fx.echo??={amount:0,timeMs:300,repeats:3,feedback:40,pingPong:false});}
+
+// Declarative parameter catalog backing both settingDifferences() and the inline editable A/B table.
+const DIFF_FIELDS=[
+  {
+    key:'volume.voice',label:'歌唱者音量',
+    read:s=>s.volume?.voice??100,format:unit('%'),
+    editor:{kind:'range',min:0,max:300,step:5},
+    write:(s,v)=>{(s.volume??={}).voice=v;},
+  },
+  {
+    key:'volume.backing',label:'配樂／和音音量',
+    include:({includeBacking})=>includeBacking,
+    read:s=>s.volume?.backing??100,format:unit('%'),
+    editor:{kind:'range',min:0,max:300,step:5},
+    write:(s,v)=>{(s.volume??={}).backing=v;},
+  },
+  {
+    key:'delayMs',label:'歌聲延時校正',
+    read:s=>s.delayMs??0,format:signed(' ms'),
+    editor:{kind:'number',min:-2000,max:2000,step:10},
+    write:(s,v)=>{s.delayMs=v;},
+  },
+  {
+    key:'softening',label:'歌聲柔化',
+    read:s=>s.softening??'off',format:strength,
+    editor:{kind:'select',options:strengthOptions},
+    write:(s,v)=>{s.softening=v;},
+  },
+  {
+    key:'emotion',label:'人聲情緒',
+    read:s=>matchingRecordingEmotion(s),
+    diffValue:s=>recordingEmotionLabel(s),
+    format:(_v,s)=>s?recordingEmotionLabel(s):'自訂音色',
+    editor:{
+      kind:'select',
+      options:()=>[['custom','自訂音色',true],...Object.entries(recordingEmotions).map(([k,p])=>[k,p.label,false])],
+    },
+    write:(s,v)=>{
+      const preset=recordingEmotions[v];if(!preset)return;
+      s.softening=preset.softening;
+      const fx=ensureEffects(s);
+      fx.eq={...preset.eq};
+      fx.compression=preset.compression;
+    },
+  },
+  {
+    key:'hpfHz',label:'低切濾波 (HPF)',
+    read:s=>s.effects?.hpfHz??0,format:v=>v?`${v} Hz`:'關閉',
+    editor:{kind:'range',min:0,max:180,step:5},
+    write:(s,v)=>{
+      const fx=ensureEffects(s),prev=fx.hpfHz??0;
+      // vocalEffects allows 0 or 50-180 Hz; snap slider motion across 1-49 cleanly.
+      fx.hpfHz=v>0&&v<50?(prev===0?50:0):v;
+    },
+  },
+  {
+    key:'clarity',label:'清亮通透／消悶激勵',
+    read:s=>s.effects?.clarity??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).clarity=v;},
+  },
+  {
+    key:'warmth',label:'真空管磁厚／去刺耳',
+    read:s=>s.effects?.warmth??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).warmth=v;},
+  },
+  {
+    key:'deharsh',label:'絲滑去刺耳／高音柔順',
+    read:s=>s.effects?.deharsh??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).deharsh=v;},
+  },
+  {
+    key:'punch',label:'平行壓縮／微立體貼耳',
+    read:s=>s.effects?.punch??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).punch=v;},
+  },
+  {
+    key:'air',label:'空氣感／光澤',
+    read:s=>s.effects?.air??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).air=v;},
+  },
+  {
+    key:'doubler',label:'雙軌立體加厚',
+    read:s=>s.effects?.doubler??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).doubler=v;},
+  },
+  {
+    key:'ducking',label:'伴奏人聲讓位',
+    read:s=>s.effects?.ducking??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureEffects(s).ducking=v;},
+  },
+  {
+    key:'specialFx',label:'人聲特殊效果',
+    read:s=>s.effects?.specialFx?.type??'off',
+    format:t=>specialFxPresets[t??'off']?.label??t,
+    editor:{kind:'select-grouped'},
+    write:(s,v)=>{
+      const fx=ensureEffects(s);
+      if(v==='off'){delete fx.specialFx;return;}
+      const prevAmt=fx.specialFx?.amount??0;
+      fx.specialFx={type:v,amount:prevAmt>0?prevAmt:75};
+    },
+  },
+  {
+    key:'specialFxAmount',label:'特殊效果強度',
+    read:s=>(s.effects?.specialFx?.type??'off')==='off'?0:(s.effects?.specialFx?.amount??0),
+    format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    disabled:s=>(s.effects?.specialFx?.type??'off')==='off',
+    write:(s,v)=>{
+      const fx=ensureEffects(s),type=fx.specialFx?.type??'off';
+      if(type==='off'||v<=0){delete fx.specialFx;return;}
+      fx.specialFx={type,amount:v};
+    },
+  },
+  {
+    key:'normalize',label:'響度標準化',
+    read:s=>s.effects?.normalize??false,format:v=>v?'開啟':'關閉',
+    editor:{kind:'checkbox'},
+    write:(s,v)=>{ensureEffects(s).normalize=Boolean(v);},
+  },
+  {
+    key:'cleanup.noise',label:'降噪強度',
+    read:s=>s.effects?.cleanup?.noise??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureCleanup(s).noise=v;},
+  },
+  {
+    key:'cleanup.deess',label:'齒音抑制',
+    read:s=>s.effects?.cleanup?.deess??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureCleanup(s).deess=v;},
+  },
+  {
+    key:'cleanup.deessHz',label:'齒音偵測頻率',
+    read:s=>s.effects?.cleanup?.deessHz??6000,format:unit(' Hz'),
+    editor:{kind:'range',min:3000,max:10000,step:250},
+    write:(s,v)=>{ensureCleanup(s).deessHz=v;},
+  },
+  {
+    key:'cleanup.breath',label:'呼吸聲降低',
+    read:s=>s.effects?.cleanup?.breath??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureCleanup(s).breath=v;},
+  },
+  ...[
+    ['harshHighs','高音刺耳緊繃自動消刺'],
+    ['loudPeaks','高音爆大聲自動壓穩'],
+    ['weakNotes','小聲句尾／氣虛自動補亮'],
+    ['muddyBoxy','鼻音／胸悶混濁自動消悶'],
+    ['plosives','低頻噴麥／噗噗聲自動消除'],
+    ['hfPlosives','高頻噴麥／氣爆聲自動消除'],
+  ].map(([k,label])=>({
+    key:`rescue.${k}`,label,
+    read:s=>s.effects?.rescue?.[k]??false,format:v=>v?'開啟':'關閉',
+    editor:{kind:'checkbox'},
+    write:(s,v)=>{ensureRescue(s)[k]=Boolean(v);},
+  })),
+  {
+    key:'pitch.amount',label:'音準修正強度',
+    read:s=>s.effects?.pitchCorrection?.amount??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensurePitch(s).amount=v;},
+  },
+  {
+    key:'pitch.target',label:'音準修正目標',
+    read:s=>s.effects?.pitchCorrection?.target??'chromatic',
+    format:v=>v==='reference'?'原唱基準（保留八度）':'最近半音',
+    editor:{kind:'select',options:[['chromatic','最近半音'],['reference','原唱基準（保留八度）']]},
+    write:(s,v)=>{ensurePitch(s).target=v;},
+  },
+  {
+    key:'pitch.speedMs',label:'音準修正速度',
+    read:s=>s.effects?.pitchCorrection?.speedMs??120,format:unit(' ms'),
+    editor:{kind:'range',min:20,max:500,step:10},
+    write:(s,v)=>{ensurePitch(s).speedMs=v;},
+  },
+  {
+    key:'pitch.preserveVibrato',label:'保留顫音',
+    read:s=>(s.effects?.pitchCorrection?.preserveVibrato??true)?'on':'off',
+    diffValue:s=>s.effects?.pitchCorrection?.preserveVibrato??true,
+    format:v=>(v===true||v==='on')?'開啟':'關閉',
+    editor:{kind:'select',options:[['on','開啟'],['off','關閉']]},
+    write:(s,v)=>{ensurePitch(s).preserveVibrato=(v==='on'||v===true);},
+  },
+  ...[
+    ['low','EQ 低頻'],['mid','EQ 中頻'],['high','EQ 高頻'],
+  ].map(([band,label])=>({
+    key:`eq.${band}`,label,
+    read:s=>s.effects?.eq?.[band]??0,format:signed(' dB'),
+    editor:{kind:'range',min:-12,max:12,step:1},
+    write:(s,v)=>{ensureEq(s)[band]=v;},
+  })),
+  {
+    key:'compression',label:'動態壓縮',
+    read:s=>s.effects?.compression??'off',format:strength,
+    editor:{kind:'select',options:strengthOptions},
+    write:(s,v)=>{ensureEffects(s).compression=v;},
+  },
+  {
+    key:'reverb',label:'殘響音量',
+    read:s=>s.effects?.reverb??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:1},
+    write:(s,v)=>{ensureEffects(s).reverb=v;},
+  },
+  {
+    key:'reverbOptions.space',label:'殘響空間',
+    read:s=>s.effects?.reverbOptions?.space??'classic',
+    format:value=>reverbSpaces[value]??value,
+    editor:{kind:'select',options:()=>activeSpaces.map(k=>[k,reverbSpaces[k]??k,false]),allowLegacy:true},
+    write:(s,v)=>{
+      const ro=ensureReverbOptions(s);
+      ro.space=v;
+      const preset=reverbSpacePresets[v];
+      if(preset){ro.decay=preset.decay;ro.preDelayMs=preset.preDelayMs;}
+    },
+  },
+  {
+    key:'reverbOptions.decay',label:'尾音長度',
+    read:s=>s.effects?.reverbOptions?.decay??.8,format:unit(' 秒'),
+    editor:{kind:'range',min:.2,max:10,step:.05},
+    write:(s,v)=>{ensureReverbOptions(s).decay=v;},
+  },
+  {
+    key:'reverbOptions.preDelayMs',label:'預延遲',
+    read:s=>s.effects?.reverbOptions?.preDelayMs??15,format:unit(' ms'),
+    editor:{kind:'range',min:0,max:500,step:1},
+    write:(s,v)=>{ensureReverbOptions(s).preDelayMs=v;},
+  },
+  {
+    key:'reverbTone.brightness',label:'殘響明亮度',
+    read:s=>s.effects?.reverbTone?.brightness??0,format:signed(''),
+    editor:{kind:'range',min:-100,max:100,step:1},
+    write:(s,v)=>{ensureReverbTone(s).brightness=v;},
+  },
+  {
+    key:'reverbTone.width',label:'殘響立體寬度',
+    read:s=>s.effects?.reverbTone?.width??100,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:5},
+    write:(s,v)=>{ensureReverbTone(s).width=v;},
+  },
+  {
+    key:'echo.amount',label:'回聲音量',
+    read:s=>s.effects?.echo?.amount??0,format:unit('%'),
+    editor:{kind:'range',min:0,max:100,step:1},
+    write:(s,v)=>{ensureEcho(s).amount=v;},
+  },
+  {
+    key:'echo.timeMs',label:'回聲重複間隔',
+    read:s=>s.effects?.echo?.timeMs??300,format:unit(' ms'),
+    editor:{kind:'range',min:80,max:1000,step:10},
+    write:(s,v)=>{ensureEcho(s).timeMs=v;},
+  },
+  {
+    key:'echo.repeats',label:'回聲重複次數',
+    read:s=>s.effects?.echo?.repeats??3,format:unit(' 次'),
+    editor:{kind:'range',min:1,max:8,step:1},
+    write:(s,v)=>{ensureEcho(s).repeats=v;},
+  },
+  {
+    key:'echo.feedback',label:'回聲每次保留音量',
+    read:s=>s.effects?.echo?.feedback??40,format:unit('%'),
+    editor:{kind:'range',min:0,max:80,step:5},
+    write:(s,v)=>{ensureEcho(s).feedback=v;},
+  },
+  {
+    key:'echo.pingPong',label:'回聲位置',
+    read:s=>(s.effects?.echo?.pingPong??false)?'on':'off',
+    diffValue:s=>s.effects?.echo?.pingPong??false,
+    format:v=>(v===true||v==='on')?'左右交替':'中央',
+    editor:{kind:'select',options:[['off','中央'],['on','左右交替']]},
+    write:(s,v)=>{ensureEcho(s).pingPong=(v==='on'||v===true);},
+  },
+];
+
+// Compare displayed settings, including pinned matched rows when edited inline, without touching audio.
+export function settingDifferences(a,b,{includeBacking=true,pinnedKeys=null}={}){
+  const rows=[];
+  for(const field of DIFF_FIELDS){
+    if(field.include&&!field.include({includeBacking}))continue;
+    const leftVal=field.diffValue?field.diffValue(a):field.read(a);
+    const rightVal=field.diffValue?field.diffValue(b):field.read(b);
+    const same=leftVal===rightVal;
+    if(same&&!(pinnedKeys&&pinnedKeys.has(field.key)))continue;
+    rows.push({
+      key:field.key,
+      label:field.label,
+      a:field.format(field.read(a),a),
+      b:field.format(field.read(b),b),
+      same,
+      field,
+    });
+  }
   const x=a.effects??{},y=b.effects??{};
-  add('低切濾波 (HPF)',x.hpfHz??0,y.hpfHz??0,v=>v?`${v} Hz`:'關閉');
-  add('清亮通透／消悶激勵',x.clarity??0,y.clarity??0,unit('%'));
-  add('真空管磁厚／去刺耳',x.warmth??0,y.warmth??0,unit('%'));
-  add('絲滑去刺耳／高音柔順',x.deharsh??0,y.deharsh??0,unit('%'));
-  add('平行壓縮／微立體貼耳',x.punch??0,y.punch??0,unit('%'));
-  add('空氣感／光澤',x.air??0,y.air??0,unit('%'));
-  add('雙軌立體加厚',x.doubler??0,y.doubler??0,unit('%'));
-  add('伴奏人聲讓位',x.ducking??0,y.ducking??0,unit('%'));
-  add('響度標準化',x.normalize??false,y.normalize??false,v=>v?'開啟':'關閉');
-  for(const [key,label,fallback,suffix] of [['noise','降噪強度',0,'%'],['deess','齒音抑制',0,'%'],['deessHz','齒音偵測頻率',6000,' Hz'],['breath','呼吸聲降低',0,'%']])add(label,x.cleanup?.[key]??fallback,y.cleanup?.[key]??fallback,unit(suffix));
-  const toggle=v=>v?'開啟':'關閉';
-  for(const [key,label] of [['harshHighs','高音刺耳緊繃自動消刺'],['loudPeaks','高音爆大聲自動壓穩'],['weakNotes','小聲句尾／氣虛自動補亮'],['muddyBoxy','鼻音／胸悶混濁自動消悶'],['plosives','低頻噴麥／噗噗聲自動消除'],['hfPlosives','高頻噴麥／氣爆聲自動消除']])add(label,x.rescue?.[key]??false,y.rescue?.[key]??false,toggle);
-  const p=x.pitchCorrection??{},q=y.pitchCorrection??{};
-  add('音準修正強度',p.amount??0,q.amount??0,unit('%'));
-  add('音準修正目標',p.target??'chromatic',q.target??'chromatic',v=>v==='reference'?'原唱基準（保留八度）':'最近半音');
-  add('音準修正速度',p.speedMs??120,q.speedMs??120,unit(' ms'));
-  add('保留顫音',p.preserveVibrato??true,q.preserveVibrato??true,v=>v?'開啟':'關閉');
-  for(const [key,label] of [['low','低頻'],['mid','中頻'],['high','高頻']])add(`EQ ${label}`,x.eq?.[key]??0,y.eq?.[key]??0,signed(' dB'));
-  add('動態壓縮',x.compression??'off',y.compression??'off',strength);
-  add('殘響音量',x.reverb??0,y.reverb??0,unit('%'));
-  add('殘響空間',x.reverbOptions?.space??'classic',y.reverbOptions?.space??'classic',value=>reverbSpaces[value]??value);
-  for(const [key,label,fallback,suffix] of [['decay','尾音長度',.8,' 秒'],['preDelayMs','預延遲',15,' ms']])add(label,x.reverbOptions?.[key]??fallback,y.reverbOptions?.[key]??fallback,unit(suffix));
-  add('殘響明亮度',x.reverbTone?.brightness??0,y.reverbTone?.brightness??0,signed(''));
-  add('殘響立體寬度',x.reverbTone?.width??100,y.reverbTone?.width??100,unit('%'));
-  for(const [key,label,fallback,suffix] of [['amount','回聲音量',0,'%'],['timeMs','回聲重複間隔',300,' ms'],['repeats','回聲重複次數',3,' 次'],['feedback','回聲每次保留音量',40,'%']])add(label,x.echo?.[key]??fallback,y.echo?.[key]??fallback,unit(suffix));
-  add('回聲位置',x.echo?.pingPong??false,y.echo?.pingPong??false,value=>value?'左右交替':'中央');
+  const regionFxLabel=v=>v==='inherit'?'跟隨全曲':(specialFxPresets[v??'inherit']?.shortLabel??v);
   for(const [key,label,fields] of [
     ['regions','局部音量',[['start','開始',' 秒'],['end','結束',' 秒'],['volume','音量','%']]],
-    ['effectRegions','局部效果',[['start','開始',' 秒'],['end','結束',' 秒'],['reverb','殘響','%'],['decay','尾音',' 秒'],['echo','回聲','%']]],
+    ['effectRegions','局部效果',[['start','開始',' 秒'],['end','結束',' 秒'],['reverb','殘響','%'],['decay','尾音',' 秒'],['echo','回聲','%'],['specialFx','特殊效果',regionFxLabel],['specialFxAmount','特效強度',v=>v==null?'跟隨':'%'+v]]],
     ['fades','人聲淡出／淡入',[['start','開始',' 秒'],['end','結束',' 秒'],['type','類型',value=>({out:'淡出至 0',in:'從 0 淡入'})[value]??value]]]
   ]){
     const left=[...(x[key]??[])].sort((p,q)=>p.start-q.start),right=[...(y[key]??[])].sort((p,q)=>p.start-q.start);
-    for(let i=0;i<Math.max(left.length,right.length);i++)for(const [field,title,suffix] of fields)add(`${label} 第 ${i+1} 段 · ${title}`,left[i]?.[field],right[i]?.[field],typeof suffix==='function'?suffix:unit(suffix));
+    for(let i=0;i<Math.max(left.length,right.length);i++)for(const [field,title,suffix] of fields){
+      const lv=left[i]?.[field],rv=right[i]?.[field];
+      if(lv===rv)continue;
+      const fmt=typeof suffix==='function'?suffix:unit(suffix);
+      rows.push({
+        key:`${key}.${i}.${field}`,
+        label:`${label} 第 ${i+1} 段 · ${title}`,
+        a:lv==null?'未設定':fmt(lv),
+        b:rv==null?'未設定':fmt(rv),
+        same:false,
+        field:null,
+      });
+    }
   }
   return rows;
 }
@@ -95,19 +386,168 @@ export function comparisonLevels(buffers,matched=true){
   return loudness.map(x=>x>1e-6&&target?Math.min(1,target/x):1);
 }
 export function createRecordingAudition({read,defaults,apply,render,run,beforePlay,onEditor=()=>{},getPosition=()=>0,initialB=(_,settings)=>settings}){
-  let row=null,slots={},defaultSlots={},cache={},editor='b',busy=false,active=null,timer=null,generation=0,loading=null,url=null;
+  let row=null,slots={},defaultSlots={},cache={},editor='b',busy=false,active=null,timer=null,generation=0,loading=null,url=null,isEnabled=false;
+  const pinnedKeys=new Set(),renderedRows=new Map();
   const player=new Audio();player.loop=true;
   const say=text=>$('status').textContent=text;
+  function clearRenderedDiffs(){renderedRows.clear();$('differences-body').replaceChildren();$('differences-table').hidden=true;const prune=$('differences-prune');if(prune)prune.hidden=true;}
+  function applyDiffEdit(field,slotName,nextVal){
+    if(busy||!slots.a||!slots.b)return;
+    try{remember();}catch(error){say(error.message);refreshDifferences();return;}
+    const target=structuredClone(slots[slotName]);
+    field.write(target,nextVal);
+    target.volume=recordingVolume(target.volume);
+    target.effects=vocalEffects(target.effects);
+    pinnedKeys.add(field.key);
+    if(active)stop();
+    delete cache[slotName];
+    slots[slotName]=target;
+    describe(slotName);
+    if(slotName===editor)apply(structuredClone(target));
+    refreshDifferences();
+  }
+  function createSlotCell(field,slotName){
+    const td=document.createElement('td');
+    td.className='audition-slot-'+slotName;
+    if(!field)return {td,control:null,sync(text){td.textContent=text;}};
+    const ed=field.editor;
+    if(ed.kind==='range'){
+      const wrap=document.createElement('div');wrap.className='audition-diff-control';
+      const input=document.createElement('input');
+      input.className='audition-diff-range';input.type='range';
+      input.min=ed.min;input.max=ed.max;input.step=ed.step;
+      input.setAttribute('aria-label',`${field.label} (${slotName.toUpperCase()})`);
+      const out=document.createElement('output');out.className='audition-diff-value';
+      input.addEventListener('input',()=>applyDiffEdit(field,slotName,Number(input.value)));
+      wrap.append(input,out);td.append(wrap);
+      return {
+        td,control:input,
+        sync(text,s,disabled){
+          const v=String(field.read(s));
+          if(input.value!==v)input.value=v;
+          out.textContent=text;
+          input.disabled=disabled;
+        },
+      };
+    }
+    if(ed.kind==='number'){
+      const wrap=document.createElement('div');wrap.className='audition-diff-control';
+      const input=document.createElement('input');
+      input.className='audition-diff-number';input.type='number';
+      input.min=ed.min;input.max=ed.max;input.step=ed.step;
+      input.setAttribute('aria-label',`${field.label} (${slotName.toUpperCase()})`);
+      const out=document.createElement('span');out.className='audition-diff-value';
+      const commit=()=>{
+        if(input.value==='')return;
+        const n=Number(input.value);
+        if(!Number.isFinite(n)||n<ed.min||n>ed.max)return;
+        applyDiffEdit(field,slotName,n);
+      };
+      input.addEventListener('input',commit);
+      input.addEventListener('change',commit);
+      wrap.append(input,out);td.append(wrap);
+      return {
+        td,control:input,
+        sync(text,s,disabled){
+          const v=String(field.read(s));
+          if(input.value!==v)input.value=v;
+          out.textContent=text;
+          input.disabled=disabled;
+        },
+      };
+    }
+    if(ed.kind==='checkbox'){
+      const wrap=document.createElement('label');wrap.className='audition-diff-toggle';
+      const input=document.createElement('input');input.type='checkbox';
+      const span=document.createElement('span');
+      input.addEventListener('change',()=>applyDiffEdit(field,slotName,input.checked));
+      wrap.append(input,span);td.append(wrap);
+      return {
+        td,control:input,
+        sync(text,s,disabled){
+          const checked=Boolean(field.read(s));
+          if(input.checked!==checked)input.checked=checked;
+          span.textContent=text;
+          input.disabled=disabled;
+        },
+      };
+    }
+    const select=document.createElement('select');
+    select.className='audition-diff-select';
+    select.setAttribute('aria-label',`${field.label} (${slotName.toUpperCase()})`);
+    if(ed.kind==='select-grouped'){
+      const offOpt=document.createElement('option');offOpt.value='off';offOpt.textContent=specialFxPresets.off.label;
+      select.append(offOpt);
+      for(const grp of specialFxGroups){
+        const og=document.createElement('optgroup');og.label=grp.label;
+        for(const id of grp.items){
+          const opt=document.createElement('option');opt.value=id;opt.textContent=specialFxPresets[id].label;og.append(opt);
+        }
+        select.append(og);
+      }
+    }else{
+      const opts=typeof ed.options==='function'?ed.options():ed.options;
+      for(const [val,label,isDisabled] of opts){
+        const opt=document.createElement('option');opt.value=val;opt.textContent=label;if(isDisabled)opt.disabled=true;
+        select.append(opt);
+      }
+    }
+    select.addEventListener('change',()=>applyDiffEdit(field,slotName,select.value));
+    td.append(select);
+    return {
+      td,control:select,
+      sync(_text,s,disabled){
+        const v=String(field.read(s));
+        if(ed.allowLegacy){
+          select.querySelectorAll('option[data-legacy="1"]').forEach(o=>{if(o.value!==v)o.remove();});
+          if(!Array.from(select.options).some(o=>o.value===v)){
+            const opt=document.createElement('option');opt.value=v;opt.dataset.legacy='1';
+            opt.textContent=reverbSpaces[v]??v;
+            select.append(opt);
+          }
+        }
+        if(select.value!==v)select.value=v;
+        select.disabled=disabled;
+      },
+    };
+  }
+  function createDiffRow(diff){
+    const tr=document.createElement('tr');
+    const th=document.createElement('th');th.scope='row';
+    const labelWrap=document.createElement('div');labelWrap.className='audition-diff-label-wrap';
+    const labelText=document.createElement('span');labelText.textContent=diff.label;
+    const sameBadge=document.createElement('span');sameBadge.className='audition-diff-same-badge';sameBadge.textContent='已相同';sameBadge.hidden=true;
+    labelWrap.append(labelText,sameBadge);th.append(labelWrap);tr.append(th);
+    const a=createSlotCell(diff.field,'a'),b=createSlotCell(diff.field,'b');
+    tr.append(a.td,b.td);
+    return {tr,sameBadge,cells:{a,b},field:diff.field};
+  }
   function showTab(name){editor=name;for(const key of ['a','b']){const current=key===name;$(key+'-tab').setAttribute('aria-selected',String(current));$(key+'-tab').tabIndex=current?0:-1;$(key+'-pane').hidden=!current;$(key+'-edit').setAttribute('aria-pressed',String(current));}$('reset').textContent=`還原 ${name.toUpperCase()} 預設設定`;onEditor(name);refreshDifferences();}
   function refreshDifferences(){
-    $('differences-body').replaceChildren();$('differences-table').hidden=true;
-    if(!slots.a||!slots.b){$('differences-count').textContent='選取錄音後顯示差異。';return;}
+    const tbody=$('differences-body'),pruneBtn=$('differences-prune');
+    if(!slots.a||!slots.b){clearRenderedDiffs();$('differences-count').textContent='選取錄音後顯示差異。';return;}
     try{
-      const drafts={...slots,[editor]:read()},rows=settingDifferences(drafts.a,drafts.b,{includeBacking:row.mode!=='voice'});
-      $('differences-count').textContent=rows.length?`${rows.length} 項不同`:'目前 A／B 設定相同';
-      for(const difference of rows){const tr=document.createElement('tr');for(const key of ['label','a','b']){const cell=document.createElement(key==='label'?'th':'td');if(key==='label')cell.scope='row';else cell.className='audition-slot-'+key;cell.textContent=difference[key];tr.append(cell);}$('differences-body').append(tr);}
+      const drafts={...slots,[editor]:read()},rows=settingDifferences(drafts.a,drafts.b,{includeBacking:row.mode!=='voice',pinnedKeys});
+      const diffCount=rows.filter(r=>!r.same).length,hasSame=rows.some(r=>r.same);
+      $('differences-count').textContent=diffCount?`${diffCount} 項不同`:'目前 A／B 設定相同';
+      if(pruneBtn)pruneBtn.hidden=!hasSame;
+      const keepKeys=new Set(rows.map(r=>r.key));
+      for(const [k,entry] of renderedRows){if(!keepKeys.has(k)){entry.tr.remove();renderedRows.delete(k);}}
+      for(let i=0;i<rows.length;i++){
+        const diff=rows[i];
+        let entry=renderedRows.get(diff.key);
+        if(!entry){entry=createDiffRow(diff);renderedRows.set(diff.key,entry);}
+        const currentAtIdx=tbody.children[i]??null;
+        if(entry.tr!==currentAtIdx)tbody.insertBefore(entry.tr,currentAtIdx);
+        entry.tr.classList.toggle('is-same',!!diff.same);
+        entry.sameBadge.hidden=!diff.same;
+        for(const slotName of ['a','b']){
+          const slotDisabled=busy||!isEnabled||!!(diff.field?.disabled?.(drafts[slotName]));
+          entry.cells[slotName].sync(diff[slotName],drafts[slotName],slotDisabled);
+        }
+      }
       $('differences-table').hidden=!rows.length;
-    }catch(error){$('differences-count').textContent=`${editor.toUpperCase()} 組欄位尚未完成：${error.message} 補齊後會繼續顯示差異。`;}
+    }catch(error){clearRenderedDiffs();$('differences-count').textContent=`${editor.toUpperCase()} 組欄位尚未完成：${error.message} 補齊後會繼續顯示差異。`;}
   }
   // Read before switching so even dynamically added regions belong to their own draft.
   // Invalid fields must stay visible instead of being silently lost on a tab change.
@@ -116,19 +556,29 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
   function switchEditor(name){try{selectTab(name);say(`正在調整 ${name.toUpperCase()}，兩組設定各自保留；按試聽才會播放新效果。`);return true;}catch(e){say(e.message);return false;}}
   function stop(){generation++;player.pause();player.removeAttribute('src');player.load();if(url)URL.revokeObjectURL(url);url=null;active=null;clearInterval(timer);timer=null;$('position').textContent='';controls(busy);}
   function invalidate(){stop();cache={};}
-  function controls(value=busy){busy=value;const enabled=!!(row?.complete&&row.rawBytes&&row.post?.segments?.length);$('fields').disabled=busy||!enabled;
+  function controls(value=busy){busy=value;const enabled=!!(row?.complete&&row.rawBytes&&row.post?.segments?.length);isEnabled=enabled;$('fields').disabled=busy||!enabled;
     for(const name of ['a','b'])$(name+'-edit').disabled=busy||!enabled;
     $('reset').disabled=busy||!enabled;
     for(const name of ['a','b'])for(const action of ['play','apply'])$(name+'-'+action).disabled=busy||!enabled||!slots[name];
     for(const name of ['a','b']){const button=$(name+'-play');button.setAttribute('aria-pressed',String(active===name));button.textContent=loading===name?`準備 ${name.toUpperCase()}…`:active===name?`● 正在聽 ${name.toUpperCase()}`:`▶ 試聽 ${name.toUpperCase()}`;}
     $('stop').disabled=!active&&!busy;$('mode').disabled=busy||!enabled||row?.mode==='voice';
+    if(slots.a&&slots.b){
+      for(const entry of renderedRows.values()){
+        if(!entry.field)continue;
+        for(const slotName of ['a','b']){
+          const ctrl=entry.cells[slotName].control;
+          if(ctrl)ctrl.disabled=busy||!enabled||!!(entry.field.disabled?.(slots[slotName]));
+        }
+      }
+    }
   }
-  function describe(name){const s=slots[name];if(!s){$(name+'-info').textContent='尚未記住設定';return;}const rCount=Object.values(s.effects.rescue??{}).filter(Boolean).length;$(name+'-info').textContent=`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 清亮 ${s.effects.clarity??0}% · 暖厚 ${s.effects.warmth??0}% · 絲滑 ${s.effects.deharsh??0}% · 貼耳 ${s.effects.punch??0}% · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}%${rCount?` · 補救 ${rCount} 項`:''} · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`;}
+  function describe(name){const s=slots[name];if(!s){$(name+'-info').textContent='尚未記住設定';return;}const rCount=Object.values(s.effects.rescue??{}).filter(Boolean).length,sfx=s.effects.specialFx?.type&&s.effects.specialFx.type!=='off'?` · 特效 ${specialFxPresets[s.effects.specialFx.type]?.shortLabel??s.effects.specialFx.type} ${s.effects.specialFx.amount}%`:'';$(name+'-info').textContent=`情緒 ${recordingEmotionLabel(s)} · 低切 ${s.effects.hpfHz??0} Hz · 清亮 ${s.effects.clarity??0}% · 暖厚 ${s.effects.warmth??0}% · 絲滑 ${s.effects.deharsh??0}% · 貼耳 ${s.effects.punch??0}% · 空氣 ${s.effects.air??0}% · 加厚 ${s.effects.doubler??0}% · 讓位 ${s.effects.ducking??0}%${rCount?` · 補救 ${rCount} 項`:''}${sfx} · 殘響 ${s.effects.reverb}% · 回聲 ${s.effects.echo?.amount??0}% · 校正 ${s.delayMs} ms`;}
   function reset(value,{preserve=false}={}){
     // A remix retains the same raw source and timeline: keep the editing session.
     const continuing=preserve&&value?.parentId===row?.id&&slots.a&&slots.b;
     invalidate();row=value;
     if(continuing){apply(structuredClone(slots[editor]));showTab(editor);say('已另存成品，A／B 設定與比較片段保留；還原會回到系統預設。');controls();return;}
+    pinnedKeys.clear();
     const settings=value?read():null,base=value?defaults(value):null;
     const slotB=value?structuredClone(initialB(value,settings)):null;
     const presetApplied=!!(value&&JSON.stringify(slotB)!==JSON.stringify(settings));
@@ -140,7 +590,7 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
   function restoreEditor(){
     if(busy||!defaultSlots[editor])return;
     // Skip reading the draft: restoring must also recover incomplete/invalid fields.
-    stop();delete cache[editor];slots[editor]=structuredClone(defaultSlots[editor]);
+    stop();delete cache[editor];pinnedKeys.clear();slots[editor]=structuredClone(defaultSlots[editor]);
     apply(structuredClone(slots[editor]));describe(editor);showTab(editor);controls();
     say(`已還原 ${editor.toUpperCase()} 系統預設：原音、殘響 0%、回聲 0%、音量 100%、校正 ${slots[editor].delayMs} ms，清理與音準修正關閉；另一組保留。按試聽即可重新比較。`);
   }
@@ -180,6 +630,11 @@ export function createRecordingAudition({read,defaults,apply,render,run,beforePl
     $(name+'-play').addEventListener('click',()=>play(name));
     $(name+'-apply').addEventListener('click',()=>{if(switchEditor(name))document.getElementById('post-ab-editor').scrollIntoView({block:'start'});});
   }
+  $('differences-prune')?.addEventListener('click',()=>{
+    if(!slots.a||!slots.b)return;
+    for(const [k,entry] of renderedRows){if(entry.sameBadge&&!entry.sameBadge.hidden)pinnedKeys.delete(k);}
+    refreshDifferences();
+  });
   $('from-playhead').addEventListener('click',()=>{const limit=row.sourceSeconds??row.seconds,start=Math.max(0,Math.min(getPosition(),limit-.1));invalidate();$('start').value=start.toFixed(2);$('end').value=Math.min(limit,start+10).toFixed(2);say(`已選 ${$('start').value}～${$('end').value} 秒，可按 A／B 試聽。`);});
   $('stop').addEventListener('click',()=>{stop();say('比較已停止，A／B 設定仍保留。');});
   $('reset').addEventListener('click',restoreEditor);

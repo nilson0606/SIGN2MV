@@ -816,3 +816,349 @@ def test_open_mic_permissions_endpoint(client, monkeypatch, root) -> None:
     assert not any(a.startswith("--app=") for a in args)
     assert "edge://settings/content/siteDetails?site=http%3A%2F%2F127.0.0.1%3A9700" in args
 
+
+def test_sing_special_fx_presets_dsp_and_pcm() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const singDir = process.argv[1];
+const soften = await import(pathToFileURL(path.join(singDir, 'recording-soften.mjs')).href);
+const sfx = await import(pathToFileURL(path.join(singDir, 'recording-special-fx.mjs')).href);
+const repair = await import(pathToFileURL(path.join(singDir, 'recording-repair.mjs')).href);
+const audition = await import(pathToFileURL(path.join(singDir, 'recording-audition.mjs')).href);
+const i18n = await import(pathToFileURL(path.join(singDir, 'i18n-catalog.mjs')).href);
+const { translateMessage } = await import(pathToFileURL(path.join(singDir, 'i18n.mjs')).href);
+
+// 1. HTML controls, grouped optgroups, & i18n coverage (off + 20 FX)
+assert.equal(sfx.specialFxOrder.length, 21, 'Expected off + 20 special FX');
+assert.equal(sfx.specialFxGroups.length, 4);
+const html = fs.readFileSync(path.join(singDir, 'index.html'), 'utf8');
+assert.ok(html.includes('id="post-special-fx-panel"'), 'Missing #post-special-fx-panel');
+const fxSelectM = html.match(/<select\b[^>]*\bid="post-special-fx"[^>]*>([\s\S]*?)<\/select>/);
+assert.ok(fxSelectM, 'Missing <select id="post-special-fx">');
+const fxOpts = new Set(Array.from(fxSelectM[1].matchAll(/<option\b[^>]*\bvalue="([^"]*)"/g), (o) => o[1]));
+assert.deepEqual([...fxOpts].sort(), [...sfx.specialFxOrder].sort());
+const optgroupLabels = Array.from(fxSelectM[1].matchAll(/<optgroup\b[^>]*\blabel="([^"]*)"/g), (o) => o[1]);
+assert.deepEqual(optgroupLabels, sfx.specialFxGroups.map((g) => g.label));
+for (const grp of sfx.specialFxGroups) {
+  assert.ok(typeof i18n.messages[grp.label] === 'string' && i18n.messages[grp.label].length > 0, `Missing optgroup i18n: ${grp.label}`);
+  assert.notEqual(translateMessage(grp.label, 'en'), grp.label);
+}
+
+const amtTagM = html.match(/<input\b[^>]*\bid="post-special-fx-amount"[^>]*>/);
+assert.ok(amtTagM, 'Missing #post-special-fx-amount');
+assert.ok(amtTagM[0].includes('min="0"') && amtTagM[0].includes('max="100"') && amtTagM[0].includes('step="5"'));
+
+for (const key of sfx.specialFxOrder) {
+  const p = sfx.specialFxPresets[key];
+  assert.ok(typeof i18n.messages[p.label] === 'string' && i18n.messages[p.label].length > 0, `Missing label i18n: ${key}`);
+  assert.ok(typeof i18n.messages[p.shortLabel] === 'string' && i18n.messages[p.shortLabel].length > 0, `Missing shortLabel i18n: ${key}`);
+  assert.ok(typeof i18n.messages[p.help] === 'string' && i18n.messages[p.help].length > 0, `Missing help i18n: ${key}`);
+}
+assert.equal(translateMessage('已開啟：復古電話 · 80%', 'en'), 'Active: Telephone · 80%');
+assert.equal(translateMessage('電音 Auto-Tune 鎖音 50%…', 'en'), 'Hard-tuning vocals 50%…');
+assert.equal(translateMessage('人聲創意變調處理 60%…', 'en'), 'Pitch-shifting vocal FX 60%…');
+assert.equal(translateMessage('套用 8-Bit 數位顆粒 100%…', 'en'), 'Applying 8-Bit crusher 100%…');
+assert.equal(translateMessage('套用復古質感紋理 100%…', 'en'), 'Applying vintage FX texture 100%…');
+
+// 2. Schema normalization, omission when off/0, and region overrides
+const offCanon = soften.vocalEffects({ specialFx: { type: 'off', amount: 75 } });
+assert.equal(offCanon.specialFx, undefined, 'type=off must omit specialFx');
+const zeroCanon = soften.vocalEffects({ specialFx: { type: 'robot', amount: 0 } });
+assert.equal(zeroCanon.specialFx, undefined, 'amount=0 must omit specialFx');
+const telCanon = soften.vocalEffects({ specialFx: { type: 'telephone', amount: 80 } });
+assert.deepEqual(telCanon.specialFx, { type: 'telephone', amount: 80 });
+assert.ok(soften.recordingEffectsSuffix({ vocalEffects: telCanon }).includes('特效_復古電話80%'));
+
+assert.throws(() => soften.vocalEffects({ specialFx: { type: 'bad_fx', amount: 50 } }));
+assert.throws(() => soften.vocalEffects({ specialFx: { type: 'robot', amount: 101 } }));
+assert.throws(() => soften.vocalEffects({ effectRegions: [{ start: 0, end: 2, reverb: 0, echo: 0, decay: 1, specialFx: 'bad_fx' }] }));
+assert.throws(() => soften.vocalEffects({ effectRegions: [{ start: 0, end: 2, reverb: 0, echo: 0, decay: 1, specialFx: 'space', specialFxAmount: -5 }] }));
+
+const regCanon = soften.vocalEffects({
+  specialFx: { type: 'telephone', amount: 80 },
+  effectRegions: [
+    { start: 0, end: 2, reverb: 0, echo: 0, decay: 1, specialFx: 'inherit', specialFxAmount: 75 },
+    { start: 2, end: 4, reverb: 0, echo: 0, decay: 1, specialFx: 'off' },
+    { start: 4, end: 6, reverb: 0, echo: 0, decay: 1, specialFx: 'robot', specialFxAmount: 65 },
+  ],
+});
+assert.equal(regCanon.effectRegions[0].specialFx, undefined);
+assert.equal(regCanon.effectRegions[1].specialFx, 'off');
+assert.equal(regCanon.effectRegions[2].specialFx, 'robot');
+assert.equal(regCanon.effectRegions[2].specialFxAmount, 65);
+assert.deepEqual(sfx.specialFxAt(regCanon, 1.0), { type: 'telephone', amount: 80 });
+assert.deepEqual(sfx.specialFxAt(regCanon, 3.0), { type: 'off', amount: 0 });
+assert.deepEqual(sfx.specialFxAt(regCanon, 5.0), { type: 'robot', amount: 65 });
+
+// 3. processedVoiceDry DSP graph & oscillator/node disconnect lifecycle
+function runDryGraph(effects) {
+  const allNodes = [];
+  const oscs = [];
+  const mk = (kind, extra = {}) => {
+    const n = {
+      kind,
+      outputs: [],
+      disconnectCount: 0,
+      ...extra,
+      connect(t) { this.outputs.push(t); return t; },
+      disconnect() { this.disconnectCount++; this.outputs.length = 0; },
+    };
+    allNodes.push(n);
+    return n;
+  };
+  const ctx = {
+    sampleRate: 48000,
+    createGain: () => mk('gain', { gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} } }),
+    createBiquadFilter: () => mk('biquad', { type: 'lowpass', frequency: { value: 350 }, Q: { value: 1 }, gain: { value: 0 } }),
+    createWaveShaper: () => mk('shaper', { curve: null, oversample: 'none' }),
+    createDynamicsCompressor: () => mk('comp', { threshold: { value: -24 }, knee: { value: 12 }, ratio: { value: 4 }, attack: { value: 0.01 }, release: { value: 0.16 } }),
+    createDelay: () => mk('delay', { delayTime: { value: 0 } }),
+    createStereoPanner: () => mk('pan', { pan: { value: 0 } }),
+    createOscillator: () => {
+      const o = mk('osc', {
+        type: 'sine',
+        frequency: { value: 440 },
+        started: false,
+        stopped: false,
+        start() { this.started = true; },
+        stop() { this.stopped = true; },
+      });
+      oscs.push(o);
+      return o;
+    },
+  };
+  const src = {
+    kind: 'src',
+    outputs: [],
+    disconnected: false,
+    connect(t) { this.outputs.push(t); return t; },
+    disconnect() { this.disconnected = true; this.outputs.length = 0; },
+  };
+  const recipe = soften.vocalEffects(effects);
+  const res = soften.processedVoiceDry(ctx, src, recipe);
+  const nodeCount = allNodes.length;
+  const compCount = allNodes.filter((n) => n.kind === 'comp').length;
+  res.disconnect();
+  assert.equal(src.disconnected, true);
+  assert.ok(allNodes.every((n) => n.disconnectCount === 1), 'Every node must disconnect exactly once');
+  assert.ok(oscs.every((o) => o.started && o.stopped), 'Every oscillator must be started and stopped on disconnect');
+  return { nodeCount, oscCount: oscs.length, compCount };
+}
+
+assert.equal(runDryGraph({}).nodeCount, 0, 'Off special FX must allocate 0 DSP nodes');
+const oscFxTypes = new Set(['robot', 'vinyl', 'radio', 'cassette', 'tremolo', 'space', 'angel', 'underwater', 'autopan']);
+for (const fxType of sfx.specialFxOrder.filter((k) => k !== 'off')) {
+  const res = runDryGraph({ specialFx: { type: fxType, amount: 80 } });
+  assert.ok(res.nodeCount > 0, `${fxType} should allocate DSP nodes`);
+  assert.equal(res.compCount, 0, `${fxType} must not insert a 6 ms lookahead DynamicsCompressorNode`);
+  if (oscFxTypes.has(fxType)) {
+    assert.ok(res.oscCount >= 1, `${fxType} should create & stop oscillator`);
+  }
+}
+const regionGraph = runDryGraph({
+  specialFx: { type: 'telephone', amount: 75 },
+  effectRegions: [
+    { start: 1, end: 3, reverb: 0, echo: 0, decay: 1, specialFx: 'robot', specialFxAmount: 70 },
+    { start: 4, end: 6, reverb: 0, echo: 0, decay: 1, specialFx: 'off' },
+  ],
+});
+assert.ok(regionGraph.nodeCount > 10 && regionGraph.oscCount >= 1);
+
+// 4. Real PCM verification for Bitcrusher (with region isolation) and Auto-Tune worker pipeline
+const rate = 48000;
+const dur = 0.6;
+const nSamples = Math.round(rate * dur);
+const sine = new Float32Array(nSamples);
+for (let i = 0; i < nSamples; i++) {
+  sine[i] = 0.4 * Math.sin((2 * Math.PI * 226 * i) / rate); // slightly sharp A3 (~+47 cents)
+}
+const bitRecipe = soften.vocalEffects({
+  effectRegions: [{ start: 0.2, end: 0.4, reverb: 0, echo: 0, decay: 1, specialFx: 'bitcrusher', specialFxAmount: 90 }],
+});
+assert.equal(repair.repairEnabled(bitRecipe), true);
+const bitOut = sfx.applyBitcrusherChannels([sine], rate, bitRecipe, 0);
+assert.equal(bitOut[0][Math.round(0.05 * rate)], sine[Math.round(0.05 * rate)], 'Outside bitcrusher region must be unchanged');
+assert.notEqual(bitOut[0][Math.round(0.30 * rate)], sine[Math.round(0.30 * rate)], 'Inside bitcrusher region must quantize/decimate');
+assert.ok(bitOut[0].every(Number.isFinite));
+
+// Bitcrusher-only run in repairChannels completes cleanly without pitch analysis
+const bitRepair = repair.repairChannels([sine], rate, bitRecipe);
+assert.notEqual(bitRepair.channels[0][Math.round(0.30 * rate)], sine[Math.round(0.30 * rate)]);
+
+const autoRecipe = soften.vocalEffects({ specialFx: { type: 'autotune', amount: 100 } });
+assert.equal(repair.repairEnabled(autoRecipe), true);
+const autoRes = repair.repairChannels([sine], rate, autoRecipe);
+assert.equal(autoRes.channels[0].length, sine.length);
+assert.ok(autoRes.channels[0].every(Number.isFinite));
+let autoDiff = 0;
+for (let i = Math.round(0.05 * rate); i < Math.round(0.55 * rate); i++) {
+  autoDiff += Math.abs(autoRes.channels[0][i] - sine[i]);
+}
+assert.ok(autoDiff > 0.1, '100% Auto-Tune on +47ct detuned sine must shift samples toward nearest semitone');
+
+// Continuous Auto-Tune on a pitch-gliding + vibrato phrase must produce zero 0-crossing phase dropouts or clicks
+{
+  const glideDur = 1.2, glideN = Math.round(rate * glideDur), glide = new Float32Array(glideN);
+  let phase = 0, rawMaxJump = 0;
+  for (let i = 0; i < glideN; i++) {
+    const t = i / rate;
+    const f = 215 + (30 * t) / glideDur + 2.5 * Math.sin(2 * Math.PI * 5.2 * t);
+    phase += (2 * Math.PI * f) / rate;
+    glide[i] = 0.4 * Math.sin(phase);
+    if (i) rawMaxJump = Math.max(rawMaxJump, Math.abs(glide[i] - glide[i - 1]));
+  }
+  const win = Math.round(rate * 0.01);
+  for (const amt of [20, 75]) {
+    const out = repair.repairChannels([glide], rate, { specialFx: { type: 'autotune', amount: amt } }).channels[0];
+    let dips = 0, maxJump = 0;
+    for (let i = Math.round(rate * 0.05); i < glideN - Math.round(rate * 0.05) - win; i += win) {
+      let sx = 0, sy = 0;
+      for (let k = i; k < i + win; k++) {
+        sx += glide[k] * glide[k];
+        sy += out[k] * out[k];
+        maxJump = Math.max(maxJump, Math.abs(out[k] - out[k - 1]));
+      }
+      if (Math.sqrt(sy / win) < Math.sqrt(sx / win) * 0.65) dips++;
+    }
+    assert.equal(dips, 0, `Auto-Tune ${amt}% produced ${dips} phase-cancellation dropouts during glide`);
+    assert.ok(maxJump <= rawMaxJump * 1.35, `Auto-Tune ${amt}% produced click spike ${maxJump} vs raw ${rawMaxJump}`);
+  }
+}
+
+// Harmonic-rich low male voice (~98 Hz with F1/F2 formants) must stay phase-locked with 0 dropouts
+{
+  const durM = 0.8, nM = Math.round(rate * durM), male = new Float32Array(nM);
+  let phase = 0, rawMaxJump = 0;
+  for (let i = 0; i < nM; i++) {
+    const f0 = 98 + 0.8 * Math.sin((2 * Math.PI * 3.5 * i) / rate);
+    phase += (2 * Math.PI * f0) / rate;
+    let s = 0;
+    for (let h = 1; h <= 12; h++) {
+      const fh = h * f0;
+      const w = 1 / (1 + ((fh - 500) / 140) ** 2) + 0.9 / (1 + ((fh - 1200) / 180) ** 2) + 0.25 / h;
+      s += w * Math.sin(h * phase);
+    }
+    male[i] = 0.08 * s;
+    if (i) rawMaxJump = Math.max(rawMaxJump, Math.abs(male[i] - male[i - 1]));
+  }
+  const maleOut = repair.repairChannels([male], rate, { specialFx: { type: 'autotune', amount: 50 } }).channels[0];
+  const win20 = Math.round(rate * 0.02);
+  let maleDips = 0, maxJump = 0;
+  for (let i = Math.round(rate * 0.05); i < nM - Math.round(rate * 0.05) - win20; i += win20) {
+    let sx = 0, sy = 0;
+    for (let k = i; k < i + win20; k++) {
+      sx += male[k] * male[k];
+      sy += maleOut[k] * maleOut[k];
+      maxJump = Math.max(maxJump, Math.abs(maleOut[k] - maleOut[k - 1]));
+    }
+    if (Math.sqrt(sy / win20) < Math.sqrt(sx / win20) * 0.72) maleDips++;
+  }
+  assert.equal(maleDips, 0, `Harmonic-rich low male voice produced ${maleDips} dropouts`);
+  assert.ok(maxJump <= rawMaxJump * 1.35, `Harmonic-rich low male voice jump ${maxJump} vs raw ${rawMaxJump}`);
+}
+
+// Held note centered on a semitone midpoint (180 Hz ~ MIDI 53.53) with +/-25ct vibrato must NOT flip F#3 <-> F3 mid-word
+{
+  const durV = 0.8, nV = Math.round(rate * durV), vib = new Float32Array(nV);
+  let phase = 0;
+  for (let i = 0; i < nV; i++) {
+    const f = 180 * 2 ** ((25 * Math.sin((2 * Math.PI * 5.5 * i) / rate)) / 1200);
+    phase += (2 * Math.PI * f) / rate;
+    vib[i] = 0.35 * Math.sin(phase);
+  }
+  const analysisV = repair.analyzeRepairVoice([vib], rate);
+  const curveV = repair.autotuneCorrectionCurve(analysisV, { specialFx: { type: 'autotune', amount: 100 } }, 0);
+  const iStart = Math.round(0.1 / analysisV.hop), iEnd = Math.round(0.7 / analysisV.hop);
+  let midFlips = 0;
+  for (let i = iStart + 1; i <= iEnd; i++) {
+    if (Math.abs(curveV[i] - curveV[i - 1]) > 35) midFlips++;
+  }
+  assert.equal(midFlips, 0, `Midpoint vibrato caused ${midFlips} mid-syllable semitone flips`);
+}
+
+// Pure Web Audio FX must NOT trigger CPU repair worker
+for (const webOnlyFx of ['telephone', 'robot', 'space', 'megaphone', 'cassette', 'intercom', 'overdrive', 'tremolo', 'whisper', 'underwater', 'autopan']) {
+  assert.equal(repair.repairEnabled(soften.vocalEffects({ specialFx: { type: webOnlyFx, amount: 80 } })), false, `${webOnlyFx} should stay Web Audio only`);
+}
+
+// Pitch-shift FX (demon, chipmunk, deep, harmony_fifth, angel) trigger CPU TD-PSOLA, keep zero dropouts, and preserve silence
+{
+  const pitchDur = 0.8, pitchN = Math.round(rate * pitchDur), voice220 = new Float32Array(pitchN);
+  for (let i = 0; i < pitchN; i++) {
+    const t = i / rate;
+    // Active 220 Hz harmonic tone between 0.1s and 0.6s; exact silence elsewhere
+    if (t >= 0.1 && t < 0.6) {
+      voice220[i] = 0.28 * Math.sin(2 * Math.PI * 220 * t) + 0.1 * Math.sin(2 * Math.PI * 440 * t) + 0.05 * Math.sin(2 * Math.PI * 660 * t);
+    }
+  }
+  const win10 = Math.round(rate * 0.01);
+  for (const fxType of sfx.pitchShiftFxTypes) {
+    const recipe = soften.vocalEffects({ specialFx: { type: fxType, amount: 85 } });
+    assert.equal(repair.repairEnabled(recipe), true, `${fxType} must enable repair worker`);
+    const out = repair.repairChannels([voice220], rate, recipe).channels[0];
+    assert.equal(out.length, pitchN);
+    assert.ok(out.every(Number.isFinite), `${fxType} produced non-finite sample`);
+    assert.equal(out[Math.round(0.02 * rate)], 0, `${fxType} must keep pure silence at 0`);
+    let diff = 0, dips = 0;
+    for (let i = Math.round(0.2 * rate); i < Math.round(0.5 * rate) - win10; i += win10) {
+      let sx = 0, sy = 0;
+      for (let k = i; k < i + win10; k++) {
+        diff += Math.abs(out[k] - voice220[k]);
+        sx += voice220[k] * voice220[k];
+        sy += out[k] * out[k];
+      }
+      if (fxType === 'demon' || fxType === 'chipmunk') {
+        if (Math.sqrt(sy / win10) < Math.sqrt(sx / win10) * 0.55) dips++;
+      }
+    }
+    assert.ok(diff > 0.5, `${fxType} produced negligible output difference`);
+    if (fxType === 'demon' || fxType === 'chipmunk') {
+      assert.equal(dips, 0, `${fxType} produced ${dips} dropouts`);
+      const midAnalysis = repair.analyzeRepairVoice([out.slice(Math.round(0.18 * rate), Math.round(0.52 * rate))], rate);
+      const medianHz = midAnalysis.frames.filter((f) => f.hz && f.confidence >= 0.6).map((f) => f.hz).sort((a, b) => a - b);
+      assert.ok(medianHz.length >= 3, `${fxType} should produce tracked pitch frames`);
+      const est = medianHz[Math.floor(medianHz.length / 2)];
+      if (fxType === 'demon') assert.ok(est > 95 && est < 130, `demon pitch expected ~110 Hz, got ${est}`);
+      if (fxType === 'chipmunk') assert.ok(est > 400 && est < 480, `chipmunk pitch expected ~440 Hz, got ${est}`);
+    }
+  }
+}
+
+// Texture FX (vinyl, radio, bitcrusher) keep pure silence at exact 0 and stay isolated to active regions
+{
+  const texDur = 0.6, texN = Math.round(rate * texDur), texIn = new Float32Array(texN);
+  for (let i = Math.round(0.2 * rate); i < Math.round(0.45 * rate); i++) {
+    texIn[i] = 0.25 * Math.sin((2 * Math.PI * 300 * i) / rate);
+  }
+  for (const fxType of sfx.textureSpecialFxTypes) {
+    const recipe = soften.vocalEffects({
+      effectRegions: [{ start: 0.2, end: 0.45, reverb: 0, echo: 0, decay: 1, specialFx: fxType, specialFxAmount: 90 }],
+    });
+    assert.equal(repair.repairEnabled(recipe), true, `${fxType} must enable repair worker`);
+    const out = sfx.applyTextureFxChannels([texIn], rate, recipe, 0)[0];
+    assert.ok(out.every(Number.isFinite));
+    assert.equal(out[Math.round(0.05 * rate)], 0, `${fxType} altered pure silence`);
+    let regionDiff = 0;
+    for (let i = Math.round(0.25 * rate); i < Math.round(0.4 * rate); i++) {
+      regionDiff += Math.abs(out[i] - texIn[i]);
+    }
+    assert.ok(regionDiff > 0.01, `${fxType} did not modify active region`);
+  }
+}
+
+// 5. A/B difference table covers specialFx and region overrides
+const fxDiff = audition.settingDifferences(
+  { effects: soften.vocalEffects({}) },
+  { effects: soften.vocalEffects({ specialFx: { type: 'robot', amount: 65 }, effectRegions: [{ start: 0, end: 5, reverb: 0, echo: 0, decay: 1, specialFx: 'space', specialFxAmount: 50 }] }) },
+);
+assert.ok(fxDiff.some((d) => d.label === '人聲特殊效果' && d.a === '關閉（原聲）' && d.b.includes('機器人')));
+assert.ok(fxDiff.some((d) => d.label === '特殊效果強度' && d.a === '0%' && d.b === '65%'));
+assert.ok(fxDiff.some((d) => d.label.includes('特殊效果') && d.b === '迷幻太空'));
+"""
+    )
+

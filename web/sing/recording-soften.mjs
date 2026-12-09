@@ -1,5 +1,7 @@
 import {recordingSceneSuffix,recordingEmotionSuffix} from './recording-scenes.mjs';
 import {savedRepairSettings,repairSettings,rescueOptions} from './recording-repair.mjs';
+import {specialFxPresets,specialFxOrder,specialFxGroups,normalizeSpecialFx,normalizeRegionSpecialFx,attachSpecialFxStage} from './recording-special-fx.mjs';
+export {specialFxPresets,specialFxOrder,specialFxGroups,normalizeSpecialFx,normalizeRegionSpecialFx};
 // Graded timbre effect on the singer bus: shelf + presence dip + high cut.
 // This softens bright/breathy texture; it does not isolate or remove breath sounds.
 const presets={off:{label:'關閉',maxDb:0},light:{label:'輕度',baseDb:2,maxDb:5,shelf:3500,presence:1,cutoff:12000},medium:{label:'中度',baseDb:5,maxDb:11,shelf:2800,presence:3,cutoff:7500},strong:{label:'強烈',baseDb:10,maxDb:18,shelf:2000,presence:6,cutoff:4500}};
@@ -36,6 +38,7 @@ export function recordingEffectsSuffix(meta) {
   if(compression)parts.push('壓縮'+compression);
   if(Number.isFinite(effects.doubler)&&effects.doubler>0)parts.push(`加厚${effects.doubler}%`);
   if(Number.isFinite(effects.ducking)&&effects.ducking>0)parts.push(`讓位${effects.ducking}%`);
+  if(effects.specialFx?.type&&effects.specialFx.type!=='off'&&effects.specialFx.amount>0)parts.push(`特效_${specialFxPresets[effects.specialFx.type]?.shortLabel??effects.specialFx.type}${effects.specialFx.amount}%`);
   const repair=repairSettings(effects);
   for(const [key,label] of [['noise','降噪'],['deess','齒音'],['breath','呼吸降低']])if(repair.cleanup[key])parts.push(`${label}${repair.cleanup[key]}%`);
   if(repair.pitchCorrection.amount)parts.push(`音準修正${repair.pitchCorrection.amount}%_${repair.pitchCorrection.target==='reference'?'原唱基準':'最近半音'}`);
@@ -103,12 +106,13 @@ export function vocalEffects(value={},duration=3600) {
   const echo={amount:number(value.echo?.amount,0,0,100,'回聲音量（%）'),timeMs:number(value.echo?.timeMs,300,80,1000,'回聲間隔（ms）'),repeats:number(value.echo?.repeats,3,1,8,'回聲次數'),feedback:number(value.echo?.feedback,40,0,80,'回聲保留比例（%）'),pingPong:value.echo?.pingPong??false};
   if(!Number.isInteger(echo.repeats)||typeof echo.pingPong!=='boolean')throw Error('回聲次數需為整數，左右交替需為開關。');
   const customEcho=echo.amount||echo.timeMs!==300||echo.repeats!==3||echo.feedback!==40||echo.pingPong;
+  const specialFx=normalizeSpecialFx(value.specialFx);
   if(!Array.isArray(value.effectRegions??[])||(value.effectRegions?.length??0)>20)throw Error('局部效果最多 20 個區段。');
-  const effectRegions=(value.effectRegions??[]).map(r=>({start:number(r.start,NaN,0,duration,'效果開始秒數'),end:number(r.end,NaN,0,duration,'效果結束秒數'),reverb:number(r.reverb,reverb,0,100,'區段殘響（%）'),echo:number(r.echo,echo.amount,0,100,'區段回聲（%）'),decay:number(r.decay,profile.decay,.2,10,'區段尾音（秒）')})).sort((a,b)=>a.start-b.start);
+  const effectRegions=(value.effectRegions??[]).map(r=>({start:number(r.start,NaN,0,duration,'效果開始秒數'),end:number(r.end,NaN,0,duration,'效果結束秒數'),reverb:number(r.reverb,reverb,0,100,'區段殘響（%）'),echo:number(r.echo,echo.amount,0,100,'區段回聲（%）'),decay:number(r.decay,profile.decay,.2,10,'區段尾音（秒）'),...normalizeRegionSpecialFx(r)})).sort((a,b)=>a.start-b.start);
   for(let i=0;i<effectRegions.length;i++)if(effectRegions[i].end<=effectRegions[i].start||(i&&effectRegions[i].start<effectRegions[i-1].end))throw Error('局部效果結束需晚於開始，且區段不可重疊。');
   return {
     version:1,eq,compression,reverb,regions,
-    ...(hpfHz?{hpfHz}:{}),...(clarity?{clarity}:{}),...(warmth?{warmth}:{}),...(deharsh?{deharsh}:{}),...(punch?{punch}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(normalize?{normalize:true}:{}),
+    ...(hpfHz?{hpfHz}:{}),...(clarity?{clarity}:{}),...(warmth?{warmth}:{}),...(deharsh?{deharsh}:{}),...(punch?{punch}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(specialFx.type!=='off'&&specialFx.amount>0?{specialFx}:{}),...(normalize?{normalize:true}:{}),
     ...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(customEcho||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{}),
   };
 }
@@ -315,6 +319,8 @@ export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=I
     }
     output=sum;
   }
+  const specialFxStage=attachSpecialFxStage(context,output,recipe,{timeOffset,endLimit});
+  output=specialFxStage.output;
   if(recipe.regions.length){
     const local=context.createGain();
     const initial=recipe.regions.find(r=>timeOffset>=r.start&&timeOffset<r.end);
@@ -339,7 +345,7 @@ export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=I
     }
     append(fade);
   }
-  return {output,disconnect(){source.disconnect();for(const node of nodes)node.disconnect();}};
+  return {output,disconnect(){specialFxStage.disconnect();source.disconnect();for(const node of nodes)node.disconnect();}};
 }
 export function attachSpatialEffects(context,source,destination,recipe,{timeOffset=0,endLimit=Infinity}={}){
   const nodes=[],sections=recipe.effectRegions??[];

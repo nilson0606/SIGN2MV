@@ -327,9 +327,9 @@
       <div class="audition-transport" role="group" aria-label="切換比較版本"><button id="post-audition-a-play" type="button" aria-pressed="false" disabled>▶ 試聽 A</button><button id="post-audition-b-play" type="button" aria-pressed="false" disabled>▶ 試聽 B</button><button id="post-audition-stop" type="button" class="secondary" disabled>停止比較</button></div>
       <output id="post-audition-position"></output><p id="post-audition-status" class="status" role="status">選取錄音後即可比較。</p>
       <section id="post-audition-differences" class="audition-differences" aria-labelledby="post-audition-differences-heading">
-        <div class="difference-heading"><h3 id="post-audition-differences-heading">A／B 設定差異</h3><span id="post-audition-differences-count" role="status">選取錄音後顯示差異。</span></div>
+        <div class="difference-heading"><h3 id="post-audition-differences-heading">A／B 設定差異</h3><div class="difference-heading-actions"><span id="post-audition-differences-count" role="status">選取錄音後顯示差異。</span><button id="post-audition-differences-prune" type="button" class="secondary diff-prune-btn" hidden>收起已相同項目</button></div></div>
         <table id="post-audition-differences-table" hidden aria-labelledby="post-audition-differences-heading"><thead><tr><th scope="col">不同的參數</th><th scope="col" class="audition-slot-a">A 設定</th><th scope="col" class="audition-slot-b">B 設定</th></tr></thead><tbody id="post-audition-differences-body"></tbody></table>
-        <p class="help">隨調整即時更新，只列不同項目，包含尚未開啟的效果參數。修改後再按試聽，即可聽到新設定；剪輯與淡入淡出由 A／B 共用。</p>
+        <p class="help">隨調整即時更新，可直接在表內微調 A／B 任一參數並與下方設定雙向連動；下方新改出的差異也會自動出現。修改後再按試聽，即可聽到新設定；剪輯與淡入淡出由 A／B 共用。</p>
       </section>
       <fieldset id="post-audition-fields" disabled><legend>選同一句 → 調整效果 → 試聽 B → 切換 A／B</legend>
         <div class="post-eq-grid">
@@ -451,10 +451,20 @@
           <div id="post-regions"></div><button id="post-region-add" type="button" class="secondary">新增區段（從目前播放位置）</button>
           <h3>人聲淡出／淡入</h3><p id="post-fades-help" class="help">只動你的人聲，伴樂與和音不變；淡出與淡入輪流，不可重疊。</p>
           <div id="post-fades"></div><button id="post-fade-add" type="button" class="secondary">新增淡出／淡入（從目前播放位置）</button>
-          <h3>局部效果</h3><p id="post-effect-regions-help" class="help">區段內覆寫殘響音量、尾音長度與回聲音量（適合主歌淡、副歌濃）。</p>
+          <h3>局部效果</h3><p id="post-effect-regions-help" class="help">區段內覆寫殘響音量、尾音長度、回聲音量與特殊效果（適合主歌電話音、副歌回原聲）。</p>
           <div id="post-effect-regions"></div><button id="post-effect-region-add" type="button" class="secondary">新增效果區段（目前位置）</button>
         </details>
         <button id="post-effects-reset" type="button" class="secondary">重設全部人聲效果</button>
+      </fieldset>
+    </details>
+    <details id="post-special-fx-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>🎛️ 人聲特殊效果（創意變聲）</strong><span id="post-special-fx-summary">已關閉（共 20 種：電音／變聲 · 復古器材 · 搖滾律動 · 空間氛圍）</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
+      <fieldset id="post-special-fx-fields" disabled><legend>乾聲後製最後一環 · 預設關閉 · 一次單選一種（A／B 各自獨立）</legend>
+        <div class="post-eq-grid">
+          <div><label for="post-special-fx">特殊效果類型</label><select id="post-special-fx" aria-describedby="post-special-fx-help"><option value="off" selected>關閉（原聲）</option><optgroup label="電音與變聲類"><option value="autotune">⚡ 電音 Auto-Tune（硬切電子唱腔）</option><option value="robot">🤖 機器人／賽博金屬音（Ring-Mod）</option><option value="demon">👹 惡魔低八度（巨人低音）</option><option value="chipmunk">🐿️ 花栗鼠高音（俏皮精靈）</option><option value="deep">🎙️ 磁性低沉男聲（廣播低音）</option><option value="harmony_fifth">🎵 五度合音雙唱（雙人重唱）</option></optgroup><optgroup label="復古與器材模擬類"><option value="telephone">☎️ 復古電話／對講機（Lo-Fi）</option><option value="megaphone">📢 擴音大聲公／舞台喊麥</option><option value="vinyl">📻 黑膠留聲機（復古唱片）</option><option value="radio">📡 懷舊 AM 收音機</option><option value="cassette">📼 復古卡帶／Lo-Fi 磁帶</option><option value="intercom">🚉 車站廣播／校園司令台</option></optgroup><optgroup label="搖滾、數位與律動類"><option value="bitcrusher">👾 8-Bit 遊戲機／數位顆粒（Bitcrusher）</option><option value="overdrive">🎸 搖滾過載／沙啞嘶吼</option><option value="tremolo">〰️ 律動切片／顫音門控</option><option value="whisper">🌬️ 氣音耳語／幽靈低語</option></optgroup><optgroup label="空間與夢幻氛圍類"><option value="space">🌌 迷幻太空／水下漂浮（Flanger）</option><option value="angel">✨ 天使空靈合聲（高八度柔光）</option><option value="underwater">🌊 深海潛水／水底悶響</option><option value="autopan">🎧 8D 環繞／左右穿梭</option></optgroup></select></div>
+          <div><label for="post-special-fx-amount">效果強度／混合比例 <output id="post-special-fx-amount-value">75%</output></label><input id="post-special-fx-amount" type="range" min="0" max="100" step="5" value="75" disabled></div>
+        </div>
+        <p id="post-special-fx-help" class="help">不使用特殊變聲效果，保留原始後製音色。</p>
+        <button id="post-special-fx-reset" type="button" class="secondary">關閉特殊效果</button>
       </fieldset>
     </details>
     </div>

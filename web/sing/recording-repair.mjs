@@ -1,5 +1,6 @@
 // Offline, opt-in processing of the dry singer only. No clock or length changes.
 // Pitch synthesis follows TD-PSOLA: https://praat.org/manual/overlap-add.html
+import {hasSpecialFxType,hasAnyPitchShiftFx,hasAnyTextureSpecialFx,hasAnyPcmSpecialFx,specialFxAt,applyTextureFxChannels} from './recording-special-fx.mjs';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const midi=hz=>69+12*Math.log2(hz/440),frequency=note=>440*2**((note-69)/12);
 export const rescueOptions=[
@@ -27,7 +28,7 @@ export function savedRepairSettings(value){
     ...(Object.values(r).some(Boolean)?{rescue:r}:{}),
   };
 }
-export function repairEnabled(value){const {cleanup:c,pitchCorrection:p,rescue:r}=repairSettings(value);return !!(c.noise||c.deess||c.breath||p.amount||Object.values(r).some(Boolean));}
+export function repairEnabled(value){const {cleanup:c,pitchCorrection:p,rescue:r}=repairSettings(value);return !!(c.noise||c.deess||c.breath||p.amount||Object.values(r).some(Boolean)||hasAnyPcmSpecialFx(value));}
 
 // In-place radix-2 transform; shared twiddles avoid per-frame trig/allocation.
 class FFT{
@@ -36,6 +37,10 @@ class FFT{
 }
 function lowpass(data,rate,hz){
   const w=2*Math.PI*Math.min(hz,rate*.4)/rate,c=Math.cos(w),s=Math.sin(w)/Math.SQRT2,a=1+s,b0=(1-c)/(2*a),b1=(1-c)/a,a1=-2*c/a,a2=(1-s)/a,out=new Float32Array(data.length);
+  let x1=0,x2=0,y1=0,y2=0;for(let i=0;i<data.length;i++){const x=data[i],y=b0*x+b1*x1+b0*x2-a1*y1-a2*y2;out[i]=y;x2=x1;x1=x;y2=y1;y1=y;}return out;
+}
+function highpass(data,rate,hz){
+  const w=2*Math.PI*Math.min(hz,rate*.4)/rate,c=Math.cos(w),s=Math.sin(w)/Math.SQRT2,a=1+s,b0=(1+c)/(2*a),b1=-(1+c)/a,a1=-2*c/a,a2=(1-s)/a,out=new Float32Array(data.length);
   let x1=0,x2=0,y1=0,y2=0;for(let i=0;i<data.length;i++){const x=data[i],y=b0*x+b1*x1+b0*x2-a1*y1-a2*y2;out[i]=y;x2=x1;x1=x;y2=y1;y1=y;}return out;
 }
 function median(values){if(!values.length)return 0;const sorted=Array.from(values).sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)];}
@@ -100,30 +105,74 @@ export function correctionCurve(analysis,settings,meta={},shift=0){
   }
   return curve;
 }
-function correctPitch(channels,rate,analysis,settings,meta,shift,progress){
-  const curve=correctionCurve(analysis,settings,meta,shift),{frames,hop}=analysis,n=channels[0].length;
-  if(!curve.some(x=>Math.abs(x)>1))return channels;
-  const guide=lowpass(dominantChannel(channels),rate,1500),marks=[];let at=0,prevAt=-1;
-  while(at<n){const f=frames[Math.min(frames.length-1,Math.round(at/rate/hop))];if(!f?.hz){at+=Math.round(hop*rate);prevAt=-1;continue;}const period=rate/f.hz,radius=period*.3;let peak=Math.max(0,Math.round(at-radius)),max=-Infinity;for(let i=peak;i<Math.min(n,at+radius);i++)if(guide[i]>max){max=guide[i];peak=i;}if(!marks.length||peak>marks.at(-1).at)marks.push({at:peak,period});const nextAt=peak+period;at=prevAt>=0?Math.max(nextAt,prevAt+period*.45):nextAt;prevAt=peak;}
+function bridgedHzTrack(frames){
+  const hz=frames.map(f=>f.hz);
+  for(let i=1;i<frames.length-1;i++){
+    if(hz[i]||frames[i].rms<.008)continue;
+    let j=i,maxRms=0;
+    while(j<frames.length&&!hz[j]&&j-i<5){maxRms=Math.max(maxRms,frames[j].rms);j++;}
+    const gap=j-i,okGap=gap<=2||(gap<=4&&maxRms>=.015);
+    if(okGap&&j<frames.length&&hz[i-1]&&hz[j]){
+      const ratio=hz[j]/hz[i-1];
+      if(ratio>.66&&ratio<1.52)for(let k=i;k<j;k++){const frac=(k-(i-1))/(j-(i-1));hz[k]=hz[i-1]*(1-frac)+hz[j]*frac;}
+    }
+  }
+  return hz;
+}
+function extractPitchMarks(guide,rate,hzTrack,hop,n){
+  const marks=[];let at=0,prevAt=-1;
+  const corrScore=(cand,expected,period,winHalf,stride)=>{
+    let dot=0,e1=0,e2=0;
+    for(let j=-winHalf;j<=winHalf;j+=stride){
+      const a=prevAt+j,b=cand+j;if(a<0||a>=n||b<0||b>=n)continue;
+      const va=guide[a],vb=guide[b];dot+=va*vb;e1+=va*va;e2+=vb*vb;
+    }
+    const corr=dot/(Math.sqrt(e1*e2)+1e-12),dist=(cand-expected)/period;
+    return corr-.08*dist*dist;
+  };
+  while(at<n){
+    const hz=hzTrack[Math.min(hzTrack.length-1,Math.round(at/rate/hop))];
+    if(!hz){at+=Math.round(hop*rate);prevAt=-1;continue;}
+    const period=rate/hz;let peak;
+    if(prevAt<0){
+      const lo=Math.max(0,Math.round(at-period*.5)),hi=Math.min(n-1,Math.round(at+period*.5));
+      peak=lo;let max=-Infinity;for(let i=lo;i<=hi;i++)if(guide[i]>max){max=guide[i];peak=i;}
+    }else{
+      const expected=prevAt+period,search=Math.max(2,Math.round(period*.12)),winHalf=Math.max(8,Math.round(period*.45)),stride=Math.max(1,Math.floor(period/32));
+      const lo=Math.max(prevAt+Math.round(period*.75),Math.round(expected-search)),hi=Math.min(n-1,Math.round(expected+search));
+      let best=-Infinity,coarse=clamp(Math.round(expected),lo,Math.max(lo,hi));
+      for(let cand=lo;cand<=hi;cand+=2){const s=corrScore(cand,expected,period,winHalf,stride);if(s>best){best=s;coarse=cand;}}
+      peak=coarse;
+      for(let cand=Math.max(lo,coarse-1);cand<=Math.min(hi,coarse+1);cand++){if(cand===coarse)continue;const s=corrScore(cand,expected,period,winHalf,stride);if(s>best){best=s;peak=cand;}}
+    }
+    if(!marks.length||peak>marks.at(-1).at)marks.push({at:peak,period});
+    at=peak+period;prevAt=peak;
+  }
+  return marks;
+}
+function applyPitchCurve(channels,rate,analysis,curve,progress,label='修正音準',{activeMask=null}={}){
+  const {frames,hop}=analysis,n=channels[0].length;
+  if(activeMask?!activeMask.some(Boolean):!curve.some(x=>Math.abs(x)>1))return channels;
+  const hzTrack=bridgedHzTrack(frames),guide=lowpass(dominantChannel(channels),rate,900),marks=extractPitchMarks(guide,rate,hzTrack,hop,n);
   if(marks.length<3)return channels;
   const out=channels.map(()=>new Float32Array(n)),weights=new Float32Array(n);let cursor=0,position=marks[0].at,grains=0;
   while(position<n){
     while(cursor+1<marks.length&&Math.abs(marks[cursor+1].at-position)<Math.abs(marks[cursor].at-position))cursor++;
-    const mark=marks[cursor],fi=position/rate/hop,index=clamp(Math.round(fi),0,frames.length-1),f=frames[index],cents=sample(curve,fi);
-    if(!f?.hz||Math.abs(mark.at-position)>mark.period*2){
+    const mark=marks[cursor],fi=position/rate/hop,index=clamp(Math.round(fi),0,frames.length-1),hz=hzTrack[index],cents=sample(curve,fi);
+    if(!hz||Math.abs(mark.at-position)>mark.period*2){
       while(cursor<marks.length&&marks[cursor].at<=position)cursor++;
       if(cursor>=marks.length)break;
       position=marks[cursor].at;continue;
     }
     const radius=Math.round(mark.period),center=Math.round(position);
     for(let j=-radius;j<=radius;j++){const dest=center+j,src=mark.at+j;if(dest<0||dest>=n||src<0||src>=n)continue;const w=.5+.5*Math.cos(Math.PI*j/radius);weights[dest]+=w;for(let c=0;c<channels.length;c++)out[c][dest]+=channels[c][src]*w;}
-    position+=Math.abs(cents)<1.5?mark.period+(mark.at-position)*.25:rate/frequency(midi(f.hz)+cents/100);
-    if(++grains%20000===0)progress('修正音準',Math.round(position/n*100));
+    position+=!activeMask&&Math.abs(cents)<1.5?mark.period+(mark.at-position)*.25:rate/frequency(midi(hz)+cents/100);
+    if(++grains%20000===0)progress(label,Math.round(position/n*100));
   }
-  const half=Math.max(8,Math.round(rate*.0075)),fadeLen=half*2,winLen=half*2+1;
+  const half=Math.max(8,Math.round(rate*(activeMask?.004:.0075))),fadeLen=half*2,winLen=half*2+1;
   const valid=new Uint8Array(n),runFwd=new Int32Array(n),eroded=new Uint8Array(n),pref=new Int32Array(n+1);
   for(let i=0;i<n;i++){
-    const v=weights[i]>.3&&Math.abs(sample(curve,i/rate/hop))>1.5?1:0;
+    const v=weights[i]>.3&&(activeMask?activeMask[clamp(Math.round(i/rate/hop),0,frames.length-1)]:Math.abs(sample(curve,i/rate/hop))>1.5)?1:0;
     valid[i]=v;runFwd[i]=v?(i?runFwd[i-1]+1:1):0;
   }
   for(let i=n-1,bwd=0;i>=0;i--){
@@ -137,6 +186,130 @@ function correctPitch(channels,rate,analysis,settings,meta,shift,progress){
     for(let c=0;c<out.length;c++)out[c][i]=s>0?channels[c][i]*(1-s)+(out[c][i]/weights[i])*s:channels[c][i];
   }
   return out;
+}
+function correctPitch(channels,rate,analysis,settings,meta,shift,progress){
+  const curve=correctionCurve(analysis,settings,meta,shift);
+  return applyPitchCurve(channels,rate,analysis,curve,progress,'修正音準');
+}
+function autotuneRefNote(meta,offset,shift,actual){
+  const ref=meta?.post?.reference;
+  if(!Array.isArray(ref?.frames)||!Number.isFinite(ref.step)||ref.step<=0)return null;
+  const outputTime=offset-shift,segment=meta.post.segments?.find(s=>outputTime>=s.offset&&outputTime<s.offset+s.duration);
+  if(!segment)return null;
+  const time=segment.songTime+outputTime-segment.offset;
+  if((ref.masks??[]).some(r=>time>=r.start&&time<r.end))return null;
+  const hz=ref.frames[Math.round(time/ref.step)];
+  if(!Number.isFinite(hz)||hz<=0)return null;
+  const rn=Math.round(midi(hz));
+  return rn+12*Math.round((actual-rn)/12);
+}
+function autotunePitchPlan(analysis,recipe,shift=0,meta={}){
+  const {frames,hop}=analysis,hzTrack=bridgedHzTrack(frames),curve=new Float32Array(frames.length),active=new Uint8Array(frames.length);
+  let base=null,note=null,holdFrames=0,correction=0,unvoicedRun=0;
+  for(let i=0;i<frames.length;i++){
+    const f=frames[i],hz=hzTrack[i],fx=specialFxAt(recipe,f.time-shift);
+    if(fx.type!=='autotune'||fx.amount<=0||!hz||(f.hz&&f.confidence<.72)){
+      unvoicedRun++;
+      if(unvoicedRun<=2&&note!==null&&fx.type==='autotune'&&fx.amount>0){
+        correction*=Math.exp(-hop/.03);curve[i]=correction;active[i]=1;
+      }else{
+        base=null;note=null;holdFrames=0;correction=0;
+      }
+      continue;
+    }
+    unvoicedRun=0;active[i]=1;
+    const actual=midi(hz);
+    if(base===null||Math.abs(actual-base)>1.2)base=actual;
+    else base+=(actual-base)*(1-Math.exp(-hop/.095));
+    const refTarget=autotuneRefNote(meta,f.time,shift,base);
+    const candidate=refTarget!==null&&Math.abs(refTarget-base)<=.85?refTarget:Math.round(base);
+    if(note===null){note=candidate;holdFrames=1;}
+    else if(candidate!==note&&((Math.abs(base-note)>.68&&holdFrames>=3)||Math.abs(base-note)>1.15)){note=candidate;holdFrames=1;}
+    else holdFrames++;
+    const difference=clamp((note-actual)*100,-100,100);
+    const a=fx.amount/100,speedSec=.055-.038*a,pull=.25+.75*a;
+    const desired=difference*pull;
+    correction+=(desired-correction)*(1-Math.exp(-hop/speedSec));
+    curve[i]=correction;
+  }
+  return {curve,active};
+}
+export function autotuneCorrectionCurve(analysis,recipe,shift=0,meta={}){return autotunePitchPlan(analysis,recipe,shift,meta).curve;}
+const pitchShiftFxConfigs={
+  demon:{cents:-1200,mode:'replace'},
+  chipmunk:{cents:1200,mode:'replace'},
+  deep:{cents:-1200,mode:'layer',filter:{type:'lowpass',hz:420},wetGain:.42,dryDuck:0},
+  harmony_fifth:{cents:700,mode:'layer',filter:{type:'highpass',hz:220},wetGain:.56,dryDuck:.12},
+  angel:{cents:1200,mode:'layer',filter:{type:'highpass',hz:320},wetGain:.50,dryDuck:.10},
+};
+function applyPitchShiftFxChannels(channels,rate,analysis,recipe,shift=0,progress=()=>{}){
+  const {frames,hop}=analysis,n=channels[0]?.length??0;
+  if(!n||!frames.length)return channels;
+  const hzTrack=bridgedHzTrack(frames),guide=lowpass(dominantChannel(channels),rate,900),marks=extractPitchMarks(guide,rate,hzTrack,hop,n);
+  if(marks.length<3)return channels;
+  const half=Math.max(8,Math.round(rate*.004)),fadeLen=half*2,winLen=half*2+1;
+  for(const [fxType,cfg] of Object.entries(pitchShiftFxConfigs)){
+    if(!hasSpecialFxType(recipe,fxType))continue;
+    const active=new Uint8Array(frames.length),amtTrack=new Float32Array(frames.length);
+    for(let i=0;i<frames.length;i++){
+      const f=frames[i],fx=specialFxAt(recipe,f.time-shift);
+      if(fx.type===fxType&&fx.amount>0&&hzTrack[i]&&(!f.hz||f.confidence>=.70)){active[i]=1;amtTrack[i]=fx.amount/100;}
+    }
+    if(!active.some(Boolean))continue;
+    const out=channels.map(()=>new Float32Array(n)),weights=new Float32Array(n),covered=new Uint8Array(n);
+    let cursor=0,position=marks[0].at,grains=0;
+    while(position<n){
+      while(cursor+1<marks.length&&Math.abs(marks[cursor+1].at-position)<Math.abs(marks[cursor].at-position))cursor++;
+      const mark=marks[cursor],fi=position/rate/hop,index=clamp(Math.round(fi),0,frames.length-1),hz=hzTrack[index];
+      if(!hz||Math.abs(mark.at-position)>mark.period*2){
+        while(cursor<marks.length&&marks[cursor].at<=position)cursor++;
+        if(cursor>=marks.length)break;
+        position=marks[cursor].at;continue;
+      }
+      const synthPeriod=rate/frequency(midi(hz)+cfg.cents/100);
+      const radius=Math.max(8,Math.round(Math.min(mark.period,synthPeriod)));
+      const center=Math.round(position);
+      const energyGain=synthPeriod>mark.period?Math.min(1.42,Math.sqrt(synthPeriod/mark.period)):1;
+      for(let j=-radius;j<=radius;j++){
+        const dest=center+j,src=mark.at+j;if(dest<0||dest>=n||src<0||src>=n)continue;
+        const w=.5+.5*Math.cos(Math.PI*j/radius);weights[dest]+=w;
+        for(let c=0;c<channels.length;c++)out[c][dest]+=channels[c][src]*(w*energyGain);
+      }
+      const covLo=Math.max(0,center-Math.ceil(synthPeriod*.55)),covHi=Math.min(n-1,center+Math.ceil(synthPeriod*.55));
+      for(let d=covLo;d<=covHi;d++)covered[d]=1;
+      position+=synthPeriod;
+      if(++grains%20000===0)progress('人聲創意變調處理',Math.round(position/n*100));
+    }
+    let shifted=out.map(chOut=>{
+      const buf=new Float32Array(n);
+      for(let i=0;i<n;i++)buf[i]=covered[i]?chOut[i]/Math.max(1,weights[i]):0;
+      return buf;
+    });
+    if(cfg.filter?.type==='lowpass')shifted=shifted.map(ch=>lowpass(ch,rate,cfg.filter.hz));
+    else if(cfg.filter?.type==='highpass')shifted=shifted.map(ch=>highpass(ch,rate,cfg.filter.hz));
+    const valid=new Uint8Array(n),runFwd=new Int32Array(n),eroded=new Uint8Array(n),pref=new Int32Array(n+1);
+    for(let i=0;i<n;i++){
+      const v=covered[i]&&active[clamp(Math.round(i/rate/hop),0,frames.length-1)]?1:0;
+      valid[i]=v;runFwd[i]=v?(i?runFwd[i-1]+1:1):0;
+    }
+    for(let i=n-1,bwd=0;i>=0;i--){
+      bwd=valid[i]?bwd+1:0;
+      eroded[i]=runFwd[i]>fadeLen&&bwd>fadeLen?1:0;
+    }
+    for(let i=0;i<n;i++)pref[i+1]=pref[i]+eroded[i];
+    const result=channels.map(()=>new Float32Array(n));
+    for(let i=0;i<n;i++){
+      const avg=(pref[Math.min(n,i+half+1)]-pref[Math.max(0,i-half)])/winLen;
+      const s=avg>0?.5-.5*Math.cos(Math.PI*avg):0;
+      if(s<=0){for(let c=0;c<result.length;c++)result[c][i]=channels[c][i];continue;}
+      const a=sample(amtTrack,Math.min(frames.length-1,i/rate/hop));
+      const wet=cfg.mode==='replace'?Math.min(1,a*1.25)*s:cfg.wetGain*a*s;
+      const dry=cfg.mode==='replace'?1-Math.min(1,a*1.15)*s:1-cfg.dryDuck*a*s;
+      for(let c=0;c<result.length;c++)result[c][i]=channels[c][i]*dry+shifted[c][i]*wet;
+    }
+    channels=result;
+  }
+  return channels;
 }
 function breathCurve(analysis,amount){
   const {frames,hop}=analysis,curve=new Float32Array(frames.length).fill(1),typical=median(frames.filter(f=>f.hz).map(f=>f.rms));
@@ -404,11 +577,17 @@ export function repairChannels(channels,rate,value,meta={},shift=0,progress=()=>
   if(!Array.isArray(channels)||!channels.length||channels.some(x=>!(x instanceof Float32Array)||x.length!==channels[0].length)||!Number.isFinite(rate)||rate<8000||rate>192000)throw Error('無效的人聲音訊。');
   if(channels.some(x=>x.some(v=>!Number.isFinite(v))))throw Error('原始歌聲含有無效取樣，無法處理。');
   if(!channels[0].length)return {channels,noiseLearned:false};
-  progress('分析人聲',0);let analysis=analyzeRepairVoice(channels,rate,progress),noiseLearned=false;
   const anyRescueSpectral=settings.rescue.harshHighs||settings.rescue.muddyBoxy||settings.rescue.plosives||settings.rescue.hfPlosives;
+  const hasAutotune=hasSpecialFxType(value,'autotune'),hasPitchShiftFx=hasAnyPitchShiftFx(value),hasTextureFx=hasAnyTextureSpecialFx(value);
+  const needsAnalysis=!!(settings.cleanup.noise||settings.cleanup.deess||settings.cleanup.breath||settings.pitchCorrection.amount||anyRescueSpectral||settings.rescue.loudPeaks||settings.rescue.weakNotes||hasAutotune||hasPitchShiftFx);
+  let analysis=null,noiseLearned=false;
+  if(needsAnalysis){progress('分析人聲',0);analysis=analyzeRepairVoice(channels,rate,progress);}
   if(settings.cleanup.noise||settings.cleanup.deess||anyRescueSpectral){const result=spectralCleanup(channels,rate,analysis,settings.cleanup,settings.rescue,progress);channels=result.channels;noiseLearned=result.noiseLearned;}
   if(settings.cleanup.breath){progress('降低呼吸聲',0);channels=reduceBreaths(channels,rate,analysis,settings.cleanup.breath);}
   if(settings.pitchCorrection.amount){progress('修正音準',0);if(settings.cleanup.noise)analysis=analyzeRepairVoice(channels,rate,progress);channels=correctPitch(channels,rate,analysis,settings.pitchCorrection,meta,shift,progress);}
+  if(hasAutotune){progress('電音 Auto-Tune 鎖音',0);if(settings.cleanup.noise||settings.pitchCorrection.amount)analysis=analyzeRepairVoice(channels,rate,progress);const plan=autotunePitchPlan(analysis,value,shift,meta);channels=applyPitchCurve(channels,rate,analysis,plan.curve,progress,'電音 Auto-Tune 鎖音',{activeMask:plan.active});}
+  if(hasPitchShiftFx){progress('人聲創意變調處理',0);if((settings.cleanup.noise||settings.pitchCorrection.amount)&&!hasAutotune)analysis=analyzeRepairVoice(channels,rate,progress);channels=applyPitchShiftFxChannels(channels,rate,analysis,value,shift,progress);}
   if(settings.rescue.loudPeaks||settings.rescue.weakNotes){progress('自動平衡音量瑕疵',0);channels=rescueDynamics(channels,rate,analysis,settings.rescue);}
+  if(hasTextureFx){progress(hasSpecialFxType(value,'bitcrusher')?'套用 8-Bit 數位顆粒':'套用復古質感紋理',0);channels=applyTextureFxChannels(channels,rate,value,shift);}
   progress('人聲處理完成',100);return {channels,noiseLearned};
 }

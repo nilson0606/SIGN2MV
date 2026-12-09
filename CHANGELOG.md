@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- Sing page, Auto-Tune special FX (`web/sing/recording-repair.mjs`, `web/sing/recording-repair-client.mjs`,
+  `web/sing/recording-special-fx.mjs`): fix choppy phase-cancellation dropouts and mid-word vibrato chatter by
+  tracking a smoothed pitch center (`base`) with `0.68`-semitone hysteresis, 60 ms min-hold, and reference-melody
+  tie-breaking so vibrato never flips adjacent notes while still snapping output flat; bridging 1–4 frame vocal-scoop
+  gaps; replacing single-peak pitch-mark picking with a phase-locked cycle-correlation tracker (`900 Hz` guide);
+  keeping TD-PSOLA active across the continuous voiced phrase mask (`activeMask`); scaling retune speed/pull smoothly
+  (17–55 ms); and removing uncompensated 6 ms lookahead `DynamicsCompressorNode` stages from `autotune` and
+  `telephone` (`tests/test_sing_presets.py`).
 - Sing page, segment recording UI (`web/sing/recording-segment-ui.mjs`, `web/sing/style.css`,
   `web/sing/i18n-catalog.mjs`): synchronize selected segment (`#segment-part` / `.segment-block` / persisted
   selection) and fine-tune boundary (`#segment-boundary` / `#segment-boundary-time` / `.segment-marker`)
@@ -13,6 +21,27 @@
   `tests/test_sing_segment_ui.py`.
 
 ### Added / Changed
+- Sing page, inline editable A/B differences table (`web/sing/recording-audition.mjs`, `web/sing/index.html`,
+  `web/sing/style.css`, `web/sing/i18n-catalog.mjs`, `web/sing/manual*.html`, `web/manual/manual.*.html`): turn
+  `#post-audition-differences-table` into an interactive, two-way synced inline mixing console where every
+  global A/B parameter renders matching range sliders, grouped dropdowns, number boxes, or toggles directly inside
+  both A and B columns; new differences created in `#post-ab-editor` appear automatically, inline-edited rows stay
+  pinned (`is-same` badge) when adjusted to match until cleared via `#post-audition-differences-prune`, and keyed
+  DOM reconciliation preserves open dropdowns and slider focus (`tests/test_sing_segment_ui.py`).
+- Sing page, creative vocal special FX (`web/sing/recording-special-fx.mjs`, `web/sing/recording-repair.mjs`,
+  `web/sing/recording-repair-client.mjs`, `web/sing/recording-soften.mjs`, `web/sing/recording-audition.mjs`,
+  `web/sing/recording-post.mjs`, `web/sing/index.html`, `web/sing/style.css`, `web/sing/i18n.mjs`,
+  `web/sing/i18n-catalog.mjs`, `web/sing/manual*.html`, `web/manual/manual.*.html`): add a collapsible
+  **🎛️ Creative Vocal Special FX** panel near the bottom of `#post-ab-editor` (off by default, single-select
+  across **20 effects** grouped into 4 `<optgroup>` categories with a 0–100% mix slider, A/B independent,
+  zero-latency dry/wet routing, and per-region overrideable in `effectRegions`), running as the final dry-vocal
+  stage before spatial reverb/echo: **Pitch & Synth** (⚡ Auto-Tune, 🤖 Robot Ring-Mod, 👹 Demon -1 Octave,
+  🐿️ Chipmunk +1 Octave, 🎙️ Deep Warm Baritone, 🎵 +5th Harmony Duet via phase-locked TD-PSOLA),
+  **Vintage & Devices** (☎️ Vintage Telephone, 📢 Megaphone, 📻 Vinyl Turntable w/ voice-gated crackle,
+  📡 AM Radio w/ voice-gated static, 📼 Retro Cassette wow/flutter, 🚉 Station Intercom), **Grit, Digital &
+  Rhythm** (👾 8-Bit Bitcrusher, 🎸 Rock Overdrive, 〰️ 6 Hz Tremolo Gate, 🌬️ Airy Whisper), and **Space &
+  Ethereal** (🌌 Space Flanger, ✨ Angelic +1 Octave Shimmer, 🌊 Underwater, 🎧 8D Auto-Pan), verified in
+  `tests/test_sing_presets.py`.
 - Sing page, post-production play bar visibility (`web/sing/index.html`, `web/sing/style.css`,
   `web/sing/recording-post.mjs`, `web/sing/i18n-catalog.mjs`): wrap `#post-audio` in `#post-audio-box` with a
   distinct border, status badge (`✨ 合成完成 · 立即試聽成品`), track title, inline result summary

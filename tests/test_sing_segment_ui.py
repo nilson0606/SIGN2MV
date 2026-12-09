@@ -373,3 +373,283 @@ assert.equal(translateMessage('▶ 成品試聽', 'en'), '▶ Full mix preview')
 assert.equal(translateMessage('▶ 純人聲試聽', 'en'), '▶ Vocals-only preview');
 """
     )
+
+
+def test_sing_audition_editable_diff_table() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const singDir = process.argv[1];
+
+class FakeClassList {
+  constructor(el) { this.el = el; this.set = new Set(); }
+  add(...tokens) { tokens.forEach((t) => t && this.set.add(t)); this._sync(); }
+  remove(...tokens) { tokens.forEach((t) => this.set.delete(t)); this._sync(); }
+  toggle(token, force) {
+    const on = force === undefined ? !this.set.has(token) : !!force;
+    if (on) this.set.add(token); else this.set.delete(token);
+    this._sync();
+    return on;
+  }
+  contains(token) { return this.set.has(token); }
+  _sync() { this.el._className = [...this.set].join(' '); }
+  setFromString(val) {
+    this.set = new Set(String(val || '').split(/\s+/).filter(Boolean));
+    this.el._className = [...this.set].join(' ');
+  }
+}
+
+class FakeElement {
+  constructor(tag = 'div', id = '') {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.children = [];
+    this.parentElement = null;
+    this.dataset = {};
+    this.style = {};
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this._className = '';
+    this.classList = new FakeClassList(this);
+    this._value = '';
+    this.textContent = '';
+    this.hidden = false;
+    this.disabled = false;
+    this.checked = false;
+    this.tabIndex = 0;
+  }
+  get className() { return this._className; }
+  set className(val) { this.classList.setFromString(val); }
+  get value() {
+    if (this.tagName === 'SELECT') {
+      const opts = this.options;
+      if (opts.length && opts.some((o) => o.value === this._value)) return this._value;
+    }
+    return this._value;
+  }
+  set value(v) { this._value = String(v); }
+  get options() {
+    const out = [];
+    for (const c of this.children) {
+      if (c.tagName === 'OPTION') out.push(c);
+      else if (c.tagName === 'OPTGROUP') out.push(...c.children.filter((o) => o.tagName === 'OPTION'));
+    }
+    return out;
+  }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (typeof n === 'object' && n) {
+        if (n.parentElement && n.parentElement !== this) n.remove();
+        n.parentElement = this;
+        if (!this.children.includes(n)) this.children.push(n);
+      }
+    }
+  }
+  insertBefore(node, refNode) {
+    if (!node) return node;
+    if (node.parentElement) {
+      const idx = node.parentElement.children.indexOf(node);
+      if (idx >= 0) node.parentElement.children.splice(idx, 1);
+    }
+    node.parentElement = this;
+    if (!refNode) {
+      this.children.push(node);
+      return node;
+    }
+    const at = this.children.indexOf(refNode);
+    if (at < 0) this.children.push(node);
+    else this.children.splice(at, 0, node);
+    return node;
+  }
+  remove() {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx >= 0) this.parentElement.children.splice(idx, 1);
+    this.parentElement = null;
+  }
+  replaceChildren(...nodes) {
+    this.children.forEach((c) => { if (c) c.parentElement = null; });
+    this.children = [];
+    this.append(...nodes);
+  }
+  setAttribute(k, v) { this.attributes.set(k, String(v)); }
+  getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; }
+  removeAttribute(k) { this.attributes.delete(k); }
+  hasAttribute(k) { return this.attributes.has(k); }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  fire(type) {
+    for (const fn of this.listeners.get(type) || []) fn({ target: this });
+  }
+  querySelectorAll(sel) {
+    if (sel === 'option[data-legacy="1"]') {
+      return this.options.filter((o) => o.dataset.legacy === '1');
+    }
+    return [];
+  }
+  pause() {}
+  load() {}
+  play() { return Promise.resolve(); }
+  scrollIntoView() {}
+}
+
+const byId = new Map();
+const reg = (id, tag = 'div') => {
+  const el = new FakeElement(tag, id);
+  if (id) byId.set(id, el);
+  return el;
+};
+
+for (const id of [
+  'post-ab-editor', 'post-delay', 'post-audition-differences-count', 'post-audition-differences-prune',
+  'post-audition-differences-table', 'post-audition-differences-body', 'post-audition-status',
+  'post-audition-fields', 'post-audition-reset', 'post-audition-position', 'post-audition-stop',
+  'post-audition-from-playhead', 'post-audition-a-tab', 'post-audition-b-tab', 'post-audition-a-pane',
+  'post-audition-b-pane', 'post-audition-a-edit', 'post-audition-b-edit', 'post-audition-a-play',
+  'post-audition-b-play', 'post-audition-a-apply', 'post-audition-b-apply', 'post-audition-a-info',
+  'post-audition-b-info',
+]) reg(id);
+for (const id of ['start', 'end', 'match']) reg(`post-audition-${id}`, 'input');
+byId.get('post-audition-match').checked = true;
+reg('post-audition-mode', 'select');
+
+const winListeners = new Map();
+globalThis.document = {
+  readyState: 'loading',
+  documentElement: new FakeElement('html'),
+  getElementById: (id) => byId.get(id) || null,
+  createElement: (tag) => new FakeElement(tag),
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+};
+globalThis.window = {
+  addEventListener: (t, fn) => {
+    if (!winListeners.has(t)) winListeners.set(t, []);
+    winListeners.get(t).push(fn);
+  },
+};
+globalThis.Audio = class {
+  pause() {}
+  removeAttribute() {}
+  load() {}
+  play() { return Promise.resolve(); }
+};
+globalThis.URL = { revokeObjectURL() {}, createObjectURL: () => 'blob:mock' };
+
+const { studioMasterPresets } = await import(pathToFileURL(path.join(singDir, 'recording-scenes.mjs')).href);
+const { vocalEffects } = await import(pathToFileURL(path.join(singDir, 'recording-soften.mjs')).href);
+const { recordingVolume } = await import(pathToFileURL(path.join(singDir, 'recording-mix.mjs')).href);
+const { createRecordingAudition } = await import(pathToFileURL(path.join(singDir, 'recording-audition.mjs')).href);
+const { translateMessage } = await import(pathToFileURL(path.join(singDir, 'i18n.mjs')).href);
+const i18nCatalog = await import(pathToFileURL(path.join(singDir, 'i18n-catalog.mjs')).href);
+
+// Live fake editor state simulating #post-ab-editor read()/apply() round-trips
+let editorDraft = null;
+const appliedSnapshots = [];
+const audition = createRecordingAudition({
+  run: (fn) => fn(editorDraft),
+  defaults: () => ({ delayMs: 0, softening: 'off', volume: recordingVolume(), effects: vocalEffects(studioMasterPresets.original.effects) }),
+  initialB: (_row, settings) => ({ ...settings, effects: vocalEffects(studioMasterPresets.intimate_clean.effects) }),
+  read: () => structuredClone(editorDraft),
+  apply: (s) => {
+    editorDraft = structuredClone(s);
+    appliedSnapshots.push(structuredClone(s));
+  },
+  render: async () => null,
+  beforePlay: () => {},
+});
+
+const baseRow = {
+  id: 'rec-1',
+  complete: true,
+  rawBytes: 1024,
+  seconds: 12,
+  sourceSeconds: 12,
+  mode: 'mix',
+  post: { segments: [{ offset: 0, songTime: 0, duration: 12 }], offsetMs: 0 },
+};
+editorDraft = { delayMs: 0, softening: 'off', volume: recordingVolume(), effects: vocalEffects(studioMasterPresets.original.effects) };
+audition.reset(baseRow);
+
+const tbody = byId.get('post-audition-differences-body');
+const pruneBtn = byId.get('post-audition-differences-prune');
+const rowByLabel = (txt) => tbody.children.find((tr) => tr.children[0].children[0].children[0].textContent === txt);
+
+// 1. Initial differences between A (original) and B (intimate_clean) render interactive controls
+assert.ok(tbody.children.length >= 6);
+assert.equal(pruneBtn.hidden, true);
+const airRow = rowByLabel('空氣感／光澤');
+assert.ok(airRow, 'Expected 空氣感／光澤 diff row');
+const airRangeA = airRow.children[1].children[0].children[0];
+const airRangeB = airRow.children[2].children[0].children[0];
+assert.equal(airRangeA.tagName, 'INPUT');
+assert.equal(airRangeA.value, '0');
+assert.equal(airRangeB.value, '20');
+assert.equal(airRangeB.disabled, false);
+
+// 2. Adding a brand-new difference in #post-ab-editor (doubler = 30) automatically appends a new editable row
+editorDraft.effects = vocalEffects({ ...editorDraft.effects, doubler: 30 });
+byId.get('post-ab-editor').fire('input');
+const doublerRow = rowByLabel('雙軌立體加厚');
+assert.ok(doublerRow, 'New edit below must appear automatically in diff table');
+assert.equal(doublerRow.children[2].children[0].children[0].value, '30');
+
+// 3. Changing B's specialFx inside #post-ab-editor then editing inside diff table stays synced & keeps DOM identity
+editorDraft.effects = vocalEffects({ ...editorDraft.effects, specialFx: { type: 'autotune', amount: 75 } });
+byId.get('post-ab-editor').fire('change');
+const sfxRow = rowByLabel('人聲特殊效果');
+assert.ok(sfxRow);
+const sfxSelectB = sfxRow.children[2].children[0];
+assert.equal(sfxSelectB.value, 'autotune');
+sfxSelectB.value = 'demon';
+sfxSelectB.fire('change');
+assert.strictEqual(rowByLabel('人聲特殊效果').children[2].children[0], sfxSelectB, '<select> node must not be replaced across refresh');
+assert.equal(editorDraft.effects.specialFx?.type, 'demon');
+assert.equal(editorDraft.effects.specialFx?.amount, 75);
+
+// 4. Editing A directly while editor is on B updates A slot without overwriting B's active editorDraft
+const revRow = rowByLabel('殘響音量');
+assert.ok(revRow);
+const revRangeA = revRow.children[1].children[0].children[0];
+const revBBefore = editorDraft.effects.reverb;
+revRangeA.value = '28';
+revRangeA.fire('input');
+assert.equal(editorDraft.effects.reverb, revBBefore, 'Editing A must not overwrite B editorDraft');
+assert.equal(rowByLabel('殘響音量').children[1].children[0].children[1].textContent, '28%');
+
+// 5. Anti-jump pinning: making air match (B air -> 0%) keeps row pinned with is-same badge, then prune clears it
+airRangeB.value = '0';
+airRangeB.fire('input');
+assert.equal(editorDraft.effects.air ?? 0, 0);
+assert.ok(rowByLabel('空氣感／光澤'), 'Matched row edited inline must remain pinned');
+assert.equal(airRow.classList.contains('is-same'), true);
+assert.equal(airRow.children[0].children[0].children[1].hidden, false); // sameBadge visible
+assert.equal(pruneBtn.hidden, false);
+pruneBtn.fire('click');
+assert.equal(rowByLabel('空氣感／光澤'), undefined, 'Prune must collapse matched rows');
+assert.equal(pruneBtn.hidden, true);
+
+// 6. HPF snapping (0 -> 25 -> 50, 50 -> 45 -> 0) stays valid in vocalEffects
+const hpfRow = rowByLabel('低切濾波 (HPF)');
+assert.ok(hpfRow);
+const hpfRangeA = hpfRow.children[1].children[0].children[0];
+hpfRangeA.value = '25';
+hpfRangeA.fire('input');
+assert.equal(hpfRangeA.value, '50');
+hpfRangeA.value = '45';
+hpfRangeA.fire('input');
+assert.equal(hpfRangeA.value, '0');
+
+// 7. i18n checks for new UI strings & template
+assert.equal(i18nCatalog.messages['收起已相同項目'], 'Hide matched items');
+assert.equal(i18nCatalog.messages['已相同'], 'Matched');
+assert.equal(translateMessage('人聲特殊效果 (B)', 'en'), 'Special FX (B)');
+
+for (const fn of winListeners.get('pagehide') || []) fn();
+"""
+    )

@@ -58,7 +58,7 @@ function textNode(node){
   const rendered=translateMessage(source);originals.set(node,{source,rendered});
   if(node.data!==rendered)node.data=rendered;
 }
-const translatedAttributes=['title','aria-label','placeholder','alt'];
+const translatedAttributes=['title','aria-label','placeholder','alt','label'];
 function element(node){
   if(node.closest(skip))return;
   let saved=attributes.get(node);if(!saved){saved={};attributes.set(node,saved);}

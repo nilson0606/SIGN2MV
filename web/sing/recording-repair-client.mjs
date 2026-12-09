@@ -1,8 +1,21 @@
 import {repairEnabled,repairSettings} from './recording-repair.mjs';
+import {normalizeSpecialFx,hasSpecialFxType,pcmSpecialFxTypes} from './recording-special-fx.mjs';
 const cached=new WeakMap();
 export async function repairAudio(raw,settings,meta,shift,progress=()=>{}){
   if(!repairEnabled(settings))return raw;
-  const normalized=repairSettings(settings),key=JSON.stringify([normalized,normalized.pitchCorrection.target==='reference'?{shift,reference:meta.post?.reference,segments:meta.post?.segments}:null]);
+  const normalized=repairSettings(settings);
+  const specialFx=normalizeSpecialFx(settings?.specialFx);
+  const specialFxRegions=(settings?.effectRegions??[])
+    .filter(r=>r.specialFx&&r.specialFx!=='inherit')
+    .map(r=>({start:r.start,end:r.end,specialFx:r.specialFx,specialFxAmount:r.specialFxAmount}));
+  const needsRegionTiming=specialFxRegions.some(r=>pcmSpecialFxTypes.includes(r.specialFx));
+  const workerSettings={
+    ...normalized,
+    ...(specialFx.type!=='off'&&specialFx.amount>0?{specialFx}:{}),
+    ...(specialFxRegions.length?{effectRegions:specialFxRegions}:{}),
+  };
+  const needsReference=normalized.pitchCorrection.target==='reference'||hasSpecialFxType(workerSettings,'autotune');
+  const key=JSON.stringify([workerSettings,needsReference?{shift,reference:meta.post?.reference,segments:meta.post?.segments}:(needsRegionTiming?{shift}:null)]);
   let entries=cached.get(raw);if(!entries){entries=new Map();cached.set(raw,entries);}
   if(entries.has(key))return entries.get(key);
   const promise=new Promise((resolve,reject)=>{
@@ -15,7 +28,7 @@ export async function repairAudio(raw,settings,meta,shift,progress=()=>{}){
       progress(`${data.phase} ${data.percent}%…`);
     };
     const channels=Array.from({length:raw.numberOfChannels},(_,i)=>raw.getChannelData(i).slice());
-    worker.postMessage({channels,rate:raw.sampleRate,settings:normalized,meta:{post:{reference:meta.post?.reference,segments:meta.post?.segments}},shift},channels.map(x=>x.buffer));
+    worker.postMessage({channels,rate:raw.sampleRate,settings:workerSettings,meta:{post:{reference:meta.post?.reference,segments:meta.post?.segments}},shift},channels.map(x=>x.buffer));
   });
   // Only two full dry renders (A and B) are retained for each selected source.
   if(entries.size>=2)entries.delete(entries.keys().next().value);entries.set(key,promise);return promise;
