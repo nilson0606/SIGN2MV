@@ -10,6 +10,7 @@ export const rescueOptions=[
   {id:'mud',key:'muddyBoxy',tag:'動態消悶'},
   {id:'plosives',key:'plosives',tag:'消低頻噴麥'},
   {id:'hf-plosives',key:'hfPlosives',tag:'消高頻噴麥'},
+  {id:'pitch',key:'pitchDrift',tag:'走音微調'},
 ];
 export function repairSettings(value={}){
   const number=(x,d,a,b,label)=>{const v=x===undefined?d:x;if(!Number.isFinite(v)||v<a||v>b)throw Error(`${label}需介於 ${a} 與 ${b}。`);return v;};
@@ -70,40 +71,110 @@ export function analyzeRepairVoice(channels,rate,progress=()=>{}){
   }
   return {frames,hop:hop*stride/rate};
 }
-function referenceNote(meta,offset,shift,actual){
-  const ref=meta.post?.reference;if(!Array.isArray(ref?.frames)||!Number.isFinite(ref.step)||ref.step<=0)throw Error('這筆錄音沒有原唱音高基準，請改選「最近半音」。');
+function optionalReferenceNote(meta,offset,shift,actual){
+  const ref=meta.post?.reference;if(!Array.isArray(ref?.frames)||!Number.isFinite(ref.step)||ref.step<=0)return null;
   const outputTime=offset-shift,segment=meta.post.segments?.find(s=>outputTime>=s.offset&&outputTime<s.offset+s.duration);if(!segment)return null;
   const time=segment.songTime+outputTime-segment.offset;
   if((ref.masks??[]).some(r=>time>=r.start&&time<r.end))return null;
   const hz=ref.frames[Math.round(time/ref.step)];if(!Number.isFinite(hz)||hz<=0)return null;
   const note=midi(hz);return note+12*Math.round((actual-note)/12);
 }
-export function correctionCurve(analysis,settings,meta={},shift=0){
-  const {frames,hop}=analysis,{amount,target,speedMs,preserveVibrato}=settings,curve=new Float32Array(frames.length);let base=null,note=null,correction=0,unvoicedRun=0;
-  if(amount&&target==='reference')referenceNote(meta,0,shift,69);
-  for(let i=0;i<frames.length;i++){
-    const f=frames[i];
-    if(!f.hz||f.confidence<.76){
-      unvoicedRun++;
-      if(unvoicedRun<=2&&base!==null){correction*=Math.exp(-hop/.08);curve[i]=correction;}
-      else{base=null;note=null;correction=0;}
-      continue;
+function referenceNote(meta,offset,shift,actual){
+  const ref=meta.post?.reference;if(!Array.isArray(ref?.frames)||!Number.isFinite(ref.step)||ref.step<=0)throw Error('這筆錄音沒有原唱音高基準，請改選「最近半音」。');
+  return optionalReferenceNote(meta,offset,shift,actual);
+}
+function buildNoteCenteredPlan(analysis,{amount=100,target='auto',speedMs=120,preserveVibrato=true,deadzoneCt=0,pullScale=1,skipMask=null},meta={},shift=0){
+  const {frames,hop}=analysis,n=frames.length,curve=new Float32Array(n),active=new Uint8Array(n);
+  if(!n||!amount)return {curve,active};
+  const bridged=bridgedHzTrack(frames);
+  const rawHz=bridged.map((h,i)=>(h&&(!frames[i].hz||frames[i].confidence>=.72)&&!(skipMask?.[i]))?h:null);
+  const ref=meta?.post?.reference,hasRef=Array.isArray(ref?.frames)&&Number.isFinite(ref.step)&&ref.step>0;
+  const useRef=target==='reference'||(target==='auto'&&hasRef);
+  const notes=[];
+  let i=0;
+  while(i<n){
+    if(!rawHz[i]){i++;continue;}
+    const s=i;
+    let center=midi(rawHz[i]);
+    let prevRefSemi=useRef?(()=>{const rm=optionalReferenceNote(meta,frames[i].time,shift,center);return rm!==null?Math.round(rm):null;})():null;
+    i++;
+    while(i<n&&rawHz[i]){
+      const cur=midi(rawHz[i]);
+      const curRefSemi=useRef?(()=>{const rm=optionalReferenceNote(meta,frames[i].time,shift,cur);return rm!==null?Math.round(rm):null;})():null;
+      const diff=Math.abs(cur-center);
+      const nextDiff=rawHz[i+1]?Math.abs(midi(rawHz[i+1])-center):diff;
+      const refStep=prevRefSemi!==null&&curRefSemi!==null&&Math.abs(curRefSemi-prevRefSemi)>=1;
+      if(diff>1.15||(diff>.72&&nextDiff>.65)||(refStep&&i-s>=3))break;
+      center+=(cur-center)*.25;
+      if(curRefSemi!==null)prevRefSemi=curRefSemi;
+      i++;
     }
-    unvoicedRun=0;
-    const actual=midi(f.hz);
-    if(base===null||Math.abs(actual-base)>.8)base=actual;else base+=(actual-base)*(1-Math.exp(-hop/.22));
-    const detected=preserveVibrato?base:actual;
-    if(note===null||Math.abs(detected-note)>.65)note=Math.round(detected);
-    const wanted=target==='reference'?referenceNote(meta,f.time,shift,actual):note;
-    if(wanted===null){correction*=Math.exp(-hop/.08);curve[i]=correction;continue;}
-    const difference=(wanted-detected)*100;
-    // Correct drift, never infer an octave or turn a different melody into this one.
-    if(Math.abs(difference)>(target==='reference'?200:65)){correction*=Math.exp(-hop/.08);curve[i]=correction;continue;}
-    const desired=difference*amount/100;
-    correction+=(desired-correction)*(1-Math.exp(-hop/(speedMs/1000)));
-    curve[i]=correction;
+    notes.push({s,e:i});
   }
-  return curve;
+  const rawCurve=new Float32Array(n);
+  for(const seg of notes){
+    const segMidis=[];
+    for(let k=seg.s;k<seg.e;k++)segMidis.push(midi(rawHz[k]));
+    const noteCenter=median(segMidis);
+    let wanted=null,maxPull=65;
+    if(useRef){
+      const refVals=[];
+      for(let k=seg.s;k<seg.e;k++){
+        const rm=optionalReferenceNote(meta,frames[k].time,shift,noteCenter);
+        if(rm!==null)refVals.push(rm);
+      }
+      if(refVals.length>=Math.max(2,Math.floor((seg.e-seg.s)*.35))){
+        wanted=median(refVals);
+        maxPull=200;
+      }else if(target==='auto'){
+        wanted=Math.round(noteCenter);
+        maxPull=65;
+      }
+    }else{
+      wanted=Math.round(noteCenter);
+      maxPull=65;
+    }
+    if(wanted===null)continue;
+    const diffCt=(wanted-noteCenter)*100;
+    if(Math.abs(diffCt)>maxPull)continue;
+    if(deadzoneCt>0){
+      if(Math.abs(diffCt)>deadzoneCt){
+        const offset=Math.sign(diffCt)*(Math.abs(diffCt)-deadzoneCt*.45)*pullScale;
+        for(let k=seg.s;k<seg.e;k++)rawCurve[k]=offset;
+      }
+    }else if(preserveVibrato){
+      const offset=diffCt*amount/100;
+      for(let k=seg.s;k<seg.e;k++)rawCurve[k]=offset;
+    }else{
+      for(let k=seg.s;k<seg.e;k++){
+        const fDiff=clamp((wanted-midi(rawHz[k]))*100,-maxPull,maxPull);
+        rawCurve[k]=fDiff*amount/100;
+      }
+    }
+  }
+  const tau=clamp((speedMs/1000)*.35,.015,.08),alpha=1-Math.exp(-hop/tau);
+  let p=0;
+  while(p<n){
+    if(!rawHz[p]){p++;continue;}
+    const rs=p;let maxAbs=0;
+    while(p<n&&rawHz[p]){maxAbs=Math.max(maxAbs,Math.abs(rawCurve[p]));p++;}
+    const re=p;
+    if(maxAbs<=2)continue;
+    const fwd=new Float32Array(re-rs);
+    fwd[0]=rawCurve[rs];
+    for(let k=1;k<fwd.length;k++)fwd[k]=fwd[k-1]+(rawCurve[rs+k]-fwd[k-1])*alpha;
+    let bwd=fwd[fwd.length-1];
+    curve[re-1]=bwd;active[re-1]=1;
+    for(let k=fwd.length-2;k>=0;k--){
+      bwd+=(fwd[k]-bwd)*alpha;
+      curve[rs+k]=bwd;active[rs+k]=1;
+    }
+  }
+  return {curve,active};
+}
+export function correctionCurve(analysis,settings,meta={},shift=0){
+  if(settings.amount&&settings.target==='reference')referenceNote(meta,0,shift,69);
+  return buildNoteCenteredPlan(analysis,{...settings,deadzoneCt:0},meta,shift).curve;
 }
 function bridgedHzTrack(frames){
   const hz=frames.map(f=>f.hz);
@@ -188,8 +259,16 @@ function applyPitchCurve(channels,rate,analysis,curve,progress,label='修正音�
   return out;
 }
 function correctPitch(channels,rate,analysis,settings,meta,shift,progress){
-  const curve=correctionCurve(analysis,settings,meta,shift);
-  return applyPitchCurve(channels,rate,analysis,curve,progress,'修正音準');
+  if(settings.amount&&settings.target==='reference')referenceNote(meta,0,shift,69);
+  const plan=buildNoteCenteredPlan(analysis,{...settings,deadzoneCt:0},meta,shift);
+  return applyPitchCurve(channels,rate,analysis,plan.curve,progress,'修正音準',{activeMask:plan.active});
+}
+function rescuePitchPlan(analysis,meta={},shift=0,recipe={}){
+  const skipMask=analysis.frames.map(f=>specialFxAt(recipe,f.time-shift).type==='autotune');
+  return buildNoteCenteredPlan(analysis,{amount:100,target:'auto',speedMs:100,preserveVibrato:true,deadzoneCt:18,pullScale:.85,skipMask},meta,shift);
+}
+export function rescuePitchCurve(analysis,meta={},shift=0,recipe={}){
+  return rescuePitchPlan(analysis,meta,shift,recipe).curve;
 }
 function autotuneRefNote(meta,offset,shift,actual){
   const ref=meta?.post?.reference;
@@ -579,14 +658,15 @@ export function repairChannels(channels,rate,value,meta={},shift=0,progress=()=>
   if(!channels[0].length)return {channels,noiseLearned:false};
   const anyRescueSpectral=settings.rescue.harshHighs||settings.rescue.muddyBoxy||settings.rescue.plosives||settings.rescue.hfPlosives;
   const hasAutotune=hasSpecialFxType(value,'autotune'),hasPitchShiftFx=hasAnyPitchShiftFx(value),hasTextureFx=hasAnyTextureSpecialFx(value);
-  const needsAnalysis=!!(settings.cleanup.noise||settings.cleanup.deess||settings.cleanup.breath||settings.pitchCorrection.amount||anyRescueSpectral||settings.rescue.loudPeaks||settings.rescue.weakNotes||hasAutotune||hasPitchShiftFx);
+  const needsAnalysis=!!(settings.cleanup.noise||settings.cleanup.deess||settings.cleanup.breath||settings.pitchCorrection.amount||anyRescueSpectral||settings.rescue.loudPeaks||settings.rescue.weakNotes||settings.rescue.pitchDrift||hasAutotune||hasPitchShiftFx);
   let analysis=null,noiseLearned=false;
   if(needsAnalysis){progress('分析人聲',0);analysis=analyzeRepairVoice(channels,rate,progress);}
   if(settings.cleanup.noise||settings.cleanup.deess||anyRescueSpectral){const result=spectralCleanup(channels,rate,analysis,settings.cleanup,settings.rescue,progress);channels=result.channels;noiseLearned=result.noiseLearned;}
   if(settings.cleanup.breath){progress('降低呼吸聲',0);channels=reduceBreaths(channels,rate,analysis,settings.cleanup.breath);}
   if(settings.pitchCorrection.amount){progress('修正音準',0);if(settings.cleanup.noise)analysis=analyzeRepairVoice(channels,rate,progress);channels=correctPitch(channels,rate,analysis,settings.pitchCorrection,meta,shift,progress);}
-  if(hasAutotune){progress('電音 Auto-Tune 鎖音',0);if(settings.cleanup.noise||settings.pitchCorrection.amount)analysis=analyzeRepairVoice(channels,rate,progress);const plan=autotunePitchPlan(analysis,value,shift,meta);channels=applyPitchCurve(channels,rate,analysis,plan.curve,progress,'電音 Auto-Tune 鎖音',{activeMask:plan.active});}
-  if(hasPitchShiftFx){progress('人聲創意變調處理',0);if((settings.cleanup.noise||settings.pitchCorrection.amount)&&!hasAutotune)analysis=analyzeRepairVoice(channels,rate,progress);channels=applyPitchShiftFxChannels(channels,rate,analysis,value,shift,progress);}
+  if(settings.rescue.pitchDrift&&!settings.pitchCorrection.amount){progress('走音自動微調修正',0);if(settings.cleanup.noise)analysis=analyzeRepairVoice(channels,rate,progress);const plan=rescuePitchPlan(analysis,meta,shift,value);channels=applyPitchCurve(channels,rate,analysis,plan.curve,progress,'走音自動微調修正',{activeMask:plan.active});}
+  if(hasAutotune){progress('電音 Auto-Tune 鎖音',0);if(settings.cleanup.noise||settings.pitchCorrection.amount||settings.rescue.pitchDrift)analysis=analyzeRepairVoice(channels,rate,progress);const plan=autotunePitchPlan(analysis,value,shift,meta);channels=applyPitchCurve(channels,rate,analysis,plan.curve,progress,'電音 Auto-Tune 鎖音',{activeMask:plan.active});}
+  if(hasPitchShiftFx){progress('人聲創意變調處理',0);if((settings.cleanup.noise||settings.pitchCorrection.amount||settings.rescue.pitchDrift)&&!hasAutotune)analysis=analyzeRepairVoice(channels,rate,progress);channels=applyPitchShiftFxChannels(channels,rate,analysis,value,shift,progress);}
   if(settings.rescue.loudPeaks||settings.rescue.weakNotes){progress('自動平衡音量瑕疵',0);channels=rescueDynamics(channels,rate,analysis,settings.rescue);}
   if(hasTextureFx){progress(hasSpecialFxType(value,'bitcrusher')?'套用 8-Bit 數位顆粒':'套用復古質感紋理',0);channels=applyTextureFxChannels(channels,rate,value,shift);}
   progress('人聲處理完成',100);return {channels,noiseLearned};

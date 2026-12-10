@@ -14,7 +14,7 @@ export async function repairAudio(raw,settings,meta,shift,progress=()=>{}){
     ...(specialFx.type!=='off'&&specialFx.amount>0?{specialFx}:{}),
     ...(specialFxRegions.length?{effectRegions:specialFxRegions}:{}),
   };
-  const needsReference=normalized.pitchCorrection.target==='reference'||hasSpecialFxType(workerSettings,'autotune');
+  const needsReference=normalized.pitchCorrection.target==='reference'||normalized.rescue.pitchDrift||hasSpecialFxType(workerSettings,'autotune');
   const key=JSON.stringify([workerSettings,needsReference?{shift,reference:meta.post?.reference,segments:meta.post?.segments}:(needsRegionTiming?{shift}:null)]);
   let entries=cached.get(raw);if(!entries){entries=new Map();cached.set(raw,entries);}
   if(entries.has(key))return entries.get(key);

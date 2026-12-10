@@ -104,7 +104,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const activeRepair=[['noise','降噪'],['deess','齒音'],['breath','呼吸'],['pitch-correction','音準']].filter(([id])=>Number($('post-'+id).value)>0).map(([id,label])=>`${label} ${$('post-'+id).value}%`);
     $('post-repair-summary').textContent=activeRepair.length?activeRepair.join(' · '):'降噪 · 齒音 · 呼吸聲 · 音準（全部關閉）';
     const activeRescue=rescueOptions.filter(({id})=>$('post-rescue-'+id).checked).map(({tag})=>tag);
-    $('post-rescue-summary').textContent=activeRescue.length?`已勾選 ${activeRescue.length} 項：`+activeRescue.join(' · '):'已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥）';
+    $('post-rescue-summary').textContent=activeRescue.length?`已勾選 ${activeRescue.length} 項：`+activeRescue.join(' · '):'已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥 · 走音微調）';
     $('post-deess-hz-value').textContent=$('post-deess-hz').value+' Hz';$('post-pitch-speed-value').textContent=$('post-pitch-speed').value+' ms';
     $('post-reverb-space-help').textContent=reverbSpacePresets[$('post-reverb-space').value]?.help??'';
     for(const band of ['low','mid','high'])$('post-eq-'+band+'-value').textContent=$('post-eq-'+band).value+' dB';

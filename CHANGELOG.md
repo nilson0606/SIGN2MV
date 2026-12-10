@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Fixed
+- Sing page, manual pitch correction (`web/sing/recording-repair.mjs`): replace the causal double-EMA (`220 ms` +
+  `speedMs`) tracker in `correctionCurve()` / `correctPitch()` with zero-lag note-centered median evaluation and
+  zero-phase forward-backward smoothing, and pass a continuous voiced `activeMask` to `applyPitchCurve()` to
+  eliminate ~340 ms overshoot into adjacent notes and zero-crossing dropouts (`tests/test_sing_presets.py`).
 - Sing page, Auto-Tune special FX (`web/sing/recording-repair.mjs`, `web/sing/recording-repair-client.mjs`,
   `web/sing/recording-special-fx.mjs`): fix choppy phase-cancellation dropouts and mid-word vibrato chatter by
   tracking a smoothed pitch center (`base`) with `0.68`-semitone hysteresis, 60 ms min-hold, and reference-melody
@@ -21,6 +25,13 @@
   `tests/test_sing_segment_ui.py`.
 
 ### Added / Changed
+- Sing page, 7th auto-rescue toggle (`web/sing/recording-repair.mjs`, `web/sing/recording-repair-client.mjs`,
+  `web/sing/index.html`, `web/sing/recording-post.mjs`, `web/sing/recording-audition.mjs`, `web/sing/i18n-catalog.mjs`,
+  `web/sing/manual*.html`, `web/manual/manual.*.html`): add **走音／偏音自動微調修正** (`pitchDrift`,
+  `#post-rescue-pitch`) to `rescueOptions` / **🩺 Auto-Rescue Fixes**, using zero-lag note-centered alignment to
+  the song reference (with chromatic fallback when unreferenced, `±18`-cent deadzone sparing in-tune phrases,
+  natural vibrato/octave preservation, and automatic yield when manual pitch correction or Auto-Tune is active),
+  verified in `tests/test_sing_presets.py`.
 - Sing page, inline editable A/B differences table (`web/sing/recording-audition.mjs`, `web/sing/index.html`,
   `web/sing/style.css`, `web/sing/i18n-catalog.mjs`, `web/sing/manual*.html`, `web/manual/manual.*.html`): turn
   `#post-audition-differences-table` into an interactive, two-way synced inline mixing console where every

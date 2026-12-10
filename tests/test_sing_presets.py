@@ -516,9 +516,11 @@ const allOff = soften.vocalEffects({ rescue: Object.fromEntries(repair.rescueOpt
 assert.equal(allOff.rescue, undefined, 'All-false rescue must omit the rescue key');
 
 const withHarsh = soften.vocalEffects({ rescue: { harshHighs: true, loudPeaks: true } });
-assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false, hfPlosives: false });
+assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false, hfPlosives: false, pitchDrift: false });
 const sfx = soften.recordingEffectsSuffix({ vocalEffects: withHarsh, postVolume: {} });
 assert.ok(sfx.includes('補救_高音消刺+爆音壓穩'), sfx);
+const pitchSfx = soften.recordingEffectsSuffix({ vocalEffects: soften.vocalEffects({ rescue: { pitchDrift: true } }), postVolume: {} });
+assert.ok(pitchSfx.includes('補救_走音微調'), pitchSfx);
 
 const diffs = audition.settingDifferences(
   { effects: { rescue: { harshHighs: true } } },
@@ -530,6 +532,11 @@ const hfDiffs = audition.settingDifferences(
   { effects: {} },
 );
 assert.ok(hfDiffs.some((d) => d.label === '高頻噴麥／氣爆聲自動消除' && d.a === '開啟' && d.b === '關閉'));
+const pDiffs = audition.settingDifferences(
+  { effects: { rescue: { pitchDrift: true } } },
+  { effects: {} },
+);
+assert.ok(pDiffs.some((d) => d.label === '走音／偏音自動微調修正' && d.a === '開啟' && d.b === '關閉'));
 
 for (const key of [
   '🩺 常見瑕疵自動補救（打勾自動偵測）',
@@ -539,6 +546,8 @@ for (const key of [
   '鼻音／胸悶混濁自動消悶',
   '低頻噴麥／噗噗聲自動消除',
   '高頻噴麥／氣爆聲自動消除',
+  '走音／偏音自動微調修正',
+  '走音自動微調修正',
   '全部取消勾選',
 ]) {
   assert.ok(typeof i18n.messages[key] === 'string' && i18n.messages[key].length > 0, `Missing i18n: ${key}`);
@@ -653,6 +662,60 @@ const synthVoice = (t, f0, amp) => amp * (0.7 * Math.sin(2 * Math.PI * f0 * t) +
   const blastDrop = rmsDb(sig, 1.05, 1.45) - rmsDb(out, 1.05, 1.45);
   assert.ok(cleanDelta < 0.5, `hfPlosives changed clean voiced vowel by ${cleanDelta} dB`);
   assert.ok(blastDrop >= 6.0, `hfPlosives attenuation too small: ${blastDrop} dB`);
+}
+
+// 2f. pitchDrift & upgraded note-centered pitchCorrection
+{
+  const inTune = makeSignal(1.0, (t) => synthVoice(t, 220, 0.2));
+  const cleanOut = repair.repairChannels([inTune], fsHz, { rescue: { pitchDrift: true } }).channels[0];
+  let maxDiff = 0;
+  for (let i = 0; i < inTune.length; i++) maxDiff = Math.max(maxDiff, Math.abs(cleanOut[i] - inTune[i]));
+  assert.equal(maxDiff, 0, `pitchDrift deadzone must leave exact in-tune singing untouched, got ${maxDiff}`);
+
+  // +45 ct sharp note with +/-20 ct 2.2 Hz natural vibrato (resolvable by 128 ms analysis window)
+  const durSharp = 1.4, nSharp = Math.round(fsHz * durSharp), sharpVib = new Float32Array(nSharp);
+  let phase = 0;
+  for (let i = 0; i < nSharp; i++) {
+    const t = i / fsHz;
+    const f = 220 * 2 ** ((45 + 20 * Math.sin(2 * Math.PI * 2.2 * t)) / 1200);
+    phase += (2 * Math.PI * f) / fsHz;
+    sharpVib[i] = 0.22 * (0.7 * Math.sin(phase) + 0.3 * Math.sin(2 * phase));
+  }
+  const measureMidStats = (buf) => {
+    const an = repair.analyzeRepairVoice([buf], fsHz);
+    const centsList = an.frames
+      .filter((f) => f.hz && f.confidence >= 0.72 && f.time >= 0.2 && f.time <= 1.2)
+      .map((f) => 1200 * Math.log2(f.hz / 220))
+      .sort((a, b) => a - b);
+    const med = centsList[Math.floor(centsList.length / 2)];
+    const spread = centsList[Math.floor(centsList.length * 0.9)] - centsList[Math.floor(centsList.length * 0.1)];
+    const win = Math.round(fsHz * 0.015);
+    let dips = 0;
+    for (let i = Math.round(0.1 * fsHz); i < nSharp - Math.round(0.1 * fsHz) - win; i += win) {
+      let sx = 0, sy = 0;
+      for (let k = i; k < i + win; k++) { sx += sharpVib[k] ** 2; sy += buf[k] ** 2; }
+      if (Math.sqrt(sy / win) < Math.sqrt(sx / win) * 0.6) dips++;
+    }
+    return { med, spread, dips };
+  };
+
+  const rescueOut = repair.repairChannels([sharpVib], fsHz, { rescue: { pitchDrift: true } }).channels[0];
+  const rStats = measureMidStats(rescueOut);
+  assert.ok(Math.abs(rStats.med) <= 16, `pitchDrift expected median within 16ct of 220Hz, got ${rStats.med}`);
+  assert.ok(rStats.spread >= 15, `pitchDrift crushed vibrato spread to ${rStats.spread}ct`);
+  assert.equal(rStats.dips, 0, `pitchDrift produced ${rStats.dips} dropouts`);
+
+  const manualOut = repair.repairChannels([sharpVib], fsHz, {
+    pitchCorrection: { amount: 100, target: 'chromatic', speedMs: 120, preserveVibrato: true },
+  }).channels[0];
+  const mStats = measureMidStats(manualOut);
+  assert.ok(Math.abs(mStats.med) <= 10, `manual chromatic 100% expected median within 10ct, got ${mStats.med}`);
+  assert.ok(mStats.spread >= 15, `manual preserveVibrato crushed spread to ${mStats.spread}ct`);
+  assert.equal(mStats.dips, 0, `manual pitchCorrection produced ${mStats.dips} dropouts`);
+
+  const anSharp = repair.analyzeRepairVoice([sharpVib], fsHz);
+  const yieldCurve = repair.rescuePitchCurve(anSharp, {}, 0, { specialFx: { type: 'autotune', amount: 80 } });
+  assert.ok(yieldCurve.every((c) => c === 0), 'pitchDrift must yield when Auto-Tune special FX is active');
 }
 """
     )
