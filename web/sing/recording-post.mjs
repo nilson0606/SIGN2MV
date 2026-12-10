@@ -118,7 +118,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const fxType=$('post-special-fx').value,fxAmt=Number($('post-special-fx-amount').value),fxPreset=specialFxPresets[fxType]??specialFxPresets.off;
     $('post-special-fx-amount-value').textContent=fxType==='off'?'關閉':fxAmt+'%';
     $('post-special-fx-help').textContent=fxPreset.help;
-    $('post-special-fx-summary').textContent=fxType==='off'||fxAmt===0?'已關閉（共 20 種：電音／變聲 · 復古器材 · 搖滾律動 · 空間氛圍）':`已開啟：${fxPreset.shortLabel} · ${fxAmt}%`;
+    $('post-special-fx-summary').textContent=fxType==='off'||fxAmt===0?'已關閉（共 30 種：電音／變聲 · 復古器材 · 搖滾律動 · 空間氛圍 · 迴音場地 · 調變濾波）':`已開啟：${fxPreset.shortLabel} · ${fxAmt}%`;
     const editable=!!(selected?.complete&&selected.rawBytes&&selected.post?.segments?.length);
     $('post-special-fx-amount').disabled=busy||!editable||fxType==='off';
     const fx=readEffects(),masterKey=matchingMasterPreset(fx,$('post-softening').value);

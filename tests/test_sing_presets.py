@@ -896,9 +896,9 @@ const audition = await import(pathToFileURL(path.join(singDir, 'recording-auditi
 const i18n = await import(pathToFileURL(path.join(singDir, 'i18n-catalog.mjs')).href);
 const { translateMessage } = await import(pathToFileURL(path.join(singDir, 'i18n.mjs')).href);
 
-// 1. HTML controls, grouped optgroups, & i18n coverage (off + 20 FX)
-assert.equal(sfx.specialFxOrder.length, 21, 'Expected off + 20 special FX');
-assert.equal(sfx.specialFxGroups.length, 4);
+// 1. HTML controls, grouped optgroups, & i18n coverage (off + 30 FX; [2026-12-10] 10 more by Claude)
+assert.equal(sfx.specialFxOrder.length, 31, 'Expected off + 30 special FX');
+assert.equal(sfx.specialFxGroups.length, 6);
 const html = fs.readFileSync(path.join(singDir, 'index.html'), 'utf8');
 assert.ok(html.includes('id="post-special-fx-panel"'), 'Missing #post-special-fx-panel');
 const fxSelectM = html.match(/<select\b[^>]*\bid="post-special-fx"[^>]*>([\s\S]*?)<\/select>/);
@@ -1014,7 +1014,7 @@ function runDryGraph(effects) {
 }
 
 assert.equal(runDryGraph({}).nodeCount, 0, 'Off special FX must allocate 0 DSP nodes');
-const oscFxTypes = new Set(['robot', 'vinyl', 'radio', 'cassette', 'tremolo', 'space', 'angel', 'underwater', 'autopan']);
+const oscFxTypes = new Set(['robot', 'vinyl', 'radio', 'cassette', 'tremolo', 'space', 'angel', 'underwater', 'autopan', 'choir', 'phaser']);
 for (const fxType of sfx.specialFxOrder.filter((k) => k !== 'off')) {
   const res = runDryGraph({ specialFx: { type: fxType, amount: 80 } });
   assert.ok(res.nodeCount > 0, `${fxType} should allocate DSP nodes`);
@@ -1145,7 +1145,8 @@ assert.ok(autoDiff > 0.1, '100% Auto-Tune on +47ct detuned sine must shift sampl
 }
 
 // Pure Web Audio FX must NOT trigger CPU repair worker
-for (const webOnlyFx of ['telephone', 'robot', 'space', 'megaphone', 'cassette', 'intercom', 'overdrive', 'tremolo', 'whisper', 'underwater', 'autopan']) {
+for (const webOnlyFx of ['telephone', 'robot', 'space', 'megaphone', 'cassette', 'intercom', 'overdrive', 'tremolo', 'whisper', 'underwater', 'autopan',
+  'toy', 'ktv', 'bathroom', 'stadium', 'cave', 'slapback', 'choir', 'phaser', 'autowah']) {
   assert.equal(repair.repairEnabled(soften.vocalEffects({ specialFx: { type: webOnlyFx, amount: 80 } })), false, `${webOnlyFx} should stay Web Audio only`);
 }
 
@@ -1212,6 +1213,27 @@ for (const webOnlyFx of ['telephone', 'robot', 'space', 'megaphone', 'cassette',
     }
     assert.ok(regionDiff > 0.01, `${fxType} did not modify active region`);
   }
+}
+
+// 4b. [2026-12-10] Walkie-talkie squelch: one short burst of static when a line ends, none for a short blip
+{
+  const wDur = 1.4, wN = Math.round(rate * wDur), line = new Float32Array(wN);
+  for (let i = Math.round(0.1 * rate); i < Math.round(0.5 * rate); i++) line[i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate);
+  for (let i = Math.round(0.9 * rate); i < Math.round(0.98 * rate); i++) line[i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate);
+  const recipe = soften.vocalEffects({ specialFx: { type: 'walkie', amount: 100 } });
+  assert.equal(repair.repairEnabled(recipe), true, 'walkie must run its squelch in the repair worker');
+  const out = sfx.applyWalkieSquelchChannels([line], rate, recipe, 0)[0];
+  const energy = (t0, t1) => { let e = 0; for (let i = Math.round(t0 * rate); i < Math.round(t1 * rate); i++) e += out[i] * out[i]; return e; };
+  assert.equal(out[Math.round(0.05 * rate)], 0, 'walkie altered silence before the first line');
+  let first = -1;
+  for (let i = Math.round(0.6 * rate); i < Math.round(0.9 * rate); i++) if (out[i] !== 0) { first = i / rate; break; }
+  assert.ok(first > 0.6 && first < 0.75, `the squelch should come about 0.2 s after the line, not at ${first}`);
+  assert.ok(energy(first, first + 0.15) > 0.5, `squelch too faint: ${energy(first, first + 0.15)}`);
+  assert.equal(energy(first + 0.16, 0.9), 0, 'the squelch must stop');
+  assert.equal(energy(1.1, 1.4), 0, 'a 0.08 s blip must not fire a squelch');
+  assert.ok(out.every(Number.isFinite));
+  const off = sfx.applyWalkieSquelchChannels([line], rate, soften.vocalEffects({}), 0)[0];
+  assert.equal(off, line, 'walkie off must return the input untouched');
 }
 
 // 5. A/B difference table covers specialFx and region overrides

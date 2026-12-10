@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Sing page, post-production: ten more **✨ one-click studio presets** (20 in all), by genre and venue: Acoustic Folk,
+  Smooth R&B, Rock Power, Jazz Lounge, K-Pop Shine, Late-Night Love Song, Classic Oldies, Live Concert, Hymn Choir,
+  Dream Pop (`studioMasterPresets` in `recording-scenes.mjs`; the existing slider round-trip and uniqueness tests
+  cover them).
+- Sing page, **🎛️ vocal special FX**: ten more (30 in all, 6 groups): 🧸 Toy Speaker and 📟 Walkie-Talkie (a burst of
+  static when each line ends, from the PCM pass like AM radio's static) in *Vintage & Devices*; a new *Echoes &
+  Venues* group (🎤 Karaoke Echo, 🛁 Bathroom, 🏟️ Stadium, 🕳️ Cave, 🎸 1950s Slapback) and *Modulation & Filters*
+  group (👥 Choir, 🌀 Phaser, 🦆 Auto-Wah that opens with the voice's loudness). All Web Audio except the squelch;
+  no compressor, the dry voice is never delayed, rooms and echoes are DelayNode feedback loops with Butterworth
+  filters (Web Audio reads a low/high-pass Q in dB, so 0 dB already peaks and long loops grew instead of fading).
+  `tests/test_sing_presets.py`: counts, i18n, graph invariants for all 30, the squelch's timing.
 ### Fixed
 - Sing page, manual pitch correction (`web/sing/recording-repair.mjs`): replace the causal double-EMA (`220 ms` +
   `speedMs`) tracker in `correctionCurve()` / `correctPitch()` with zero-lag note-centered median evaluation and

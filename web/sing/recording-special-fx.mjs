@@ -3,16 +3,19 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const specialFxGroups = [
   { id: 'pitch', label: '電音與變聲類', items: ['autotune', 'robot', 'demon', 'chipmunk', 'deep', 'harmony_fifth'] },
-  { id: 'vintage', label: '復古與器材模擬類', items: ['telephone', 'megaphone', 'vinyl', 'radio', 'cassette', 'intercom'] },
+  { id: 'vintage', label: '復古與器材模擬類', items: ['telephone', 'megaphone', 'vinyl', 'radio', 'cassette', 'intercom', 'toy', 'walkie'] },
   { id: 'digital', label: '搖滾、數位與律動類', items: ['bitcrusher', 'overdrive', 'tremolo', 'whisper'] },
   { id: 'space', label: '空間與夢幻氛圍類', items: ['space', 'angel', 'underwater', 'autopan'] },
+  // [2026-12-10] Claude: ten more, all Web Audio except walkie's squelch (PCM, like radio's static).
+  { id: 'venue', label: '迴音與場地類', items: ['ktv', 'bathroom', 'stadium', 'cave', 'slapback'] },
+  { id: 'mod', label: '調變與濾波類', items: ['choir', 'phaser', 'autowah'] },
 ];
 
 export const specialFxOrder = ['off', ...specialFxGroups.flatMap(g => g.items)];
 
 export const pitchShiftFxTypes = ['demon', 'chipmunk', 'deep', 'harmony_fifth', 'angel'];
 export const pitchSpecialFxTypes = ['autotune', ...pitchShiftFxTypes];
-export const textureSpecialFxTypes = ['bitcrusher', 'vinyl', 'radio'];
+export const textureSpecialFxTypes = ['bitcrusher', 'vinyl', 'radio', 'walkie'];
 export const pcmSpecialFxTypes = [...pitchSpecialFxTypes, ...textureSpecialFxTypes];
 
 export const specialFxPresets = {
@@ -120,6 +123,56 @@ export const specialFxPresets = {
     label: '🎧 8D 環繞／左右穿梭',
     shortLabel: '8D環繞',
     help: '歌聲以平滑軌跡在左右耳 360° 緩慢環繞游移並搭對側微空間反射，戴耳機立體感十足。',
+  },
+  toy: {
+    label: '🧸 玩具小喇叭／音樂盒',
+    shortLabel: '玩具小喇叭',
+    help: '900 Hz–4.2 kHz 小喇叭頻寬＋2.3 kHz 塑膠外殼共振與小喇叭破音，像從玩具或音樂盒裡傳出的歌聲。',
+  },
+  walkie: {
+    label: '📟 對講機通話（句尾「沙」一聲）',
+    shortLabel: '對講機',
+    help: '450 Hz–2.9 kHz 對講機窄頻與粗糙過載，每句唱完像放開通話鍵一樣補上一聲短促「沙」雜訊（需背景處理，試聽前會稍等一下）。',
+  },
+  ktv: {
+    label: '🎤 KTV 卡拉OK 迴音',
+    shortLabel: 'KTV迴音',
+    help: '140 ms 經典卡拉 OK 回音一次次變暗重複＋包廂短反射，回到 KTV 包廂拿麥克風唱歌的熟悉感。',
+  },
+  bathroom: {
+    label: '🛁 浴室唱歌（磁磚小空間）',
+    shortLabel: '浴室唱歌',
+    help: '6 條 8–19 ms 密集磁磚反射＋420 Hz 小空間共鳴，明亮短促的浴室殘響，唱起來特別有自信。',
+  },
+  stadium: {
+    label: '🏟️ 體育場演唱會（遠場大回音）',
+    shortLabel: '體育場回音',
+    help: '230／470 ms 看台遠場回彈左右分開＋60 ms 預延遲的大空間長尾，像對著整座體育場開唱。',
+  },
+  cave: {
+    label: '🕳️ 山洞迴響（深邃幽暗）',
+    shortLabel: '山洞迴響',
+    help: '60–100 ms 深沉岩壁反射＋高頻被岩壁吸收的暗色長尾與 190 ms 洞口回音，幽暗神秘。',
+  },
+  slapback: {
+    label: '🎸 50 年代搖滾 Slapback（短促回音）',
+    shortLabel: '50年代回音',
+    help: '105 ms 單次短促回音＋磁帶機微過載與 350 Hz–4 kHz 頻寬，貓王時代搖滾與鄉村經典人聲。',
+  },
+  choir: {
+    label: '👥 合唱團加厚（多聲部 Chorus）',
+    shortLabel: '合唱團加厚',
+    help: '4 組 18–35 ms 緩慢飄移的分身聲部左右散開，像一小群人跟你一起唱。',
+  },
+  phaser: {
+    label: '🌀 相位漩渦（Phaser）',
+    shortLabel: '相位漩渦',
+    help: '6 級全通濾波以 0.4 Hz 緩慢掃動形成移動凹口，歌聲像在旋轉漩渦中，七〇年代迷幻搖滾色彩。',
+  },
+  autowah: {
+    label: '🦆 自動哇音（Auto-Wah）',
+    shortLabel: '自動哇音',
+    help: '跟著歌聲大小即時開合的共振帶通濾波：唱大聲就「哇」地打開、唱小聲收回，放克律動感十足。',
   },
 };
 
@@ -372,10 +425,85 @@ export function applyRadioStaticChannels(channels, rate, recipe, shift = 0) {
   });
 }
 
+// [2026-12-10] Walkie-talkie: a faint hiss while singing, and a short burst of static ("squelch") when a line
+// ends, as if the talk button were let go. The voice's envelope decides: after at least 0.25 s of singing, a
+// gap of 0.12 s (longer than the gaps between words) fires one burst (0.15 s, fading), and the next burst waits
+// for singing again. Silence before the first line and after a burst stays exactly 0. The Web Audio branch then
+// band-limits it with the voice.
+export function applyWalkieSquelchChannels(channels, rate, recipe, shift = 0) {
+  if (!hasSpecialFxType(recipe, 'walkie')) return channels;
+  const n = channels[0]?.length ?? 0;
+  if (!n) return channels;
+  const att = 1 - Math.exp(-1 / (rate * 0.01));
+  const rel = 1 - Math.exp(-1 / (rate * 0.02));
+  const needVoice = Math.round(rate * 0.25), needGap = Math.round(rate * 0.12), burstLen = Math.round(rate * 0.15);
+  const hpA = Math.exp((-2 * Math.PI * 700) / rate);
+  const lpA = 1 - Math.exp((-2 * Math.PI * 3000) / rate);
+  // One envelope for all channels (the mono sum), so the bursts land at the same time left and right.
+  const env = new Float32Array(n);
+  let e = 0;
+  for (let i = 0; i < n; i++) {
+    let x = 0;
+    for (const c of channels) x += Math.abs(c[i]);
+    x /= channels.length;
+    e += (x - e) * (x > e ? att : rel);
+    env[i] = e;
+  }
+  const on = 0.012, off = 0.006;
+  const burstAt = new Int32Array(n).fill(-1);       // sample index -> position inside a burst
+  let voiced = 0, gap = 0, armed = false, singing = false;
+  for (let i = 0; i < n; i++) {
+    if (env[i] > on) singing = true;
+    else if (env[i] < off) singing = false;
+    if (singing) {
+      voiced++;
+      gap = 0;
+      if (voiced >= needVoice) armed = true;
+    } else {
+      gap++;
+      if (armed && gap === needGap) {
+        for (let k = 0; k < burstLen && i + k < n; k++) burstAt[i + k] = k;
+        armed = false;
+        voiced = 0;
+      }
+      if (gap > needGap) voiced = 0;
+    }
+  }
+  return channels.map((src, ch) => {
+    const dst = new Float32Array(n);
+    let rng = (0x51ed270b ^ ((ch + 1) * 0x27d4eb2f)) >>> 0;
+    let hpState = 0, prevIn = 0, lpState = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / rate - shift;
+      const s = clamp(specialFxStrength(recipe, 'walkie', t), 0, 1);
+      const x = src[i];
+      const hiss = clamp((env[i] - 0.004) / 0.03, 0, 1) * 0.005;
+      const k = burstAt[i];
+      const burst = k >= 0 ? 0.055 * Math.exp(-k / (rate * 0.05)) * Math.min(1, k / (rate * 0.003)) : 0;
+      if (s <= 1e-4 || (hiss <= 0 && burst <= 0)) {
+        dst[i] = x;
+        hpState *= 0.9;
+        lpState *= 0.9;
+        prevIn = 0;
+        continue;
+      }
+      rng = nextRand(rng);
+      const white = (rng / 0xffffffff) * 2 - 1;
+      hpState = hpA * (hpState + white - prevIn);
+      prevIn = white;
+      lpState += lpA * (hpState - lpState);
+      const out = x + lpState * (hiss + burst) * 2.2 * s;
+      dst[i] = Number.isFinite(out) ? out : x;
+    }
+    return dst;
+  });
+}
+
 export function applyTextureFxChannels(channels, rate, recipe, shift = 0) {
   let out = applyBitcrusherChannels(channels, rate, recipe, shift);
   out = applyVinylCrackleChannels(out, rate, recipe, shift);
   out = applyRadioStaticChannels(out, rate, recipe, shift);
+  out = applyWalkieSquelchChannels(out, rate, recipe, shift);
   return out;
 }
 
@@ -1463,6 +1591,206 @@ export function attachSpecialFxStage(context, source, recipe, { timeOffset = 0, 
       refPan.connect(sum);
 
       track(sum, lfo, mainPan, mainDepth, refDelay, refLp, refGain, refPan, refDepth);
+      return sum;
+    }
+
+    // ---- [2026-12-10] Claude: ten more. No DynamicsCompressorNode (0 ms lookahead); the dry voice is never
+    // delayed; echoes and rooms are DelayNode feedback loops (each loop holds a DelayNode, as Web Audio needs).
+    // Web Audio reads a low/high-pass Q in dB: 0 dB is already a resonant peak (about +1.2 dB), which made the
+    // long comb loops below grow instead of fade. -3.01 dB is the flat Butterworth shape; it is the default here.
+    const biquad = (kind, freq, q = kind === 'lowpass' || kind === 'highpass' ? -3.01 : Math.SQRT1_2, gainDb = 0) => {
+      const f = context.createBiquadFilter();
+      f.type = kind;
+      f.frequency.value = clampedFreq(freq);
+      f.Q.value = q;
+      f.gain.value = gainDb;
+      return track(f);
+    };
+    const level = v => {
+      const g = context.createGain();
+      g.gain.value = v;
+      return track(g);
+    };
+    const pan = v => {
+      const p = context.createStereoPanner();
+      p.pan.value = v;
+      return track(p);
+    };
+    const delay = (sec, max = 1) => {
+      const d = context.createDelay(max);
+      d.delayTime.value = sec;
+      return track(d);
+    };
+    const lfo = (hz, kind = 'sine') => {
+      const o = context.createOscillator();
+      o.type = kind;
+      o.frequency.value = hz;
+      o.start(0);
+      oscs.push(o);
+      return track(o);
+    };
+    const shaper = curve => {
+      const w = context.createWaveShaper();
+      w.curve = curve;
+      w.oversample = '4x';
+      return track(w);
+    };
+    const chain = (...stages) => {
+      for (let i = 1; i < stages.length; i++) stages[i - 1].connect(stages[i]);
+      return stages[stages.length - 1];
+    };
+    // A dry path plus a wet bus; returns [sum, wetBus].
+    const dryWet = (dryLevel, wetLevel) => {
+      const sum = level(1);
+      const dry = level(dryLevel);
+      const wet = level(wetLevel);
+      input.connect(dry);
+      dry.connect(sum);
+      wet.connect(sum);
+      return [sum, wet];
+    };
+    // A feedback echo: from -> delay -> (filters) -> out, and back into the delay at `feedback`.
+    const echoLoop = (from, sec, feedback, loHz, hiHz, out, gainTo = 1, panTo = 0) => {
+      const d = delay(sec, 2);
+      const hp = biquad('highpass', loHz);
+      const lp = biquad('lowpass', hiHz);
+      const fb = level(feedback);
+      const send = level(gainTo);
+      const p = pan(panTo);
+      from.connect(d);
+      chain(d, hp, lp);
+      lp.connect(fb);
+      fb.connect(d);
+      chain(lp, send, p, out);
+    };
+    // A small room: parallel comb filters (feedback delays, darkened in the loop), spread left and right,
+    // then two all-pass stages to smear the comb ringing.
+    const combRoom = (from, delaysMs, feedback, darkHz, out, gainTo = 1) => {
+      const bus = level(gainTo / delaysMs.length * 2.2);
+      delaysMs.forEach((ms, i) => {
+        const d = delay(ms / 1000, 0.2);
+        const lp = biquad('lowpass', darkHz);
+        const fb = level(feedback);
+        const p = pan(i % 2 ? 0.55 : -0.55);
+        from.connect(d);
+        chain(d, lp, fb, d);
+        chain(lp, p, bus);
+      });
+      chain(bus, biquad('allpass', 700, 0.6), biquad('allpass', 2300, 0.6), out);
+    };
+
+    if (type === 'toy') {
+      const [sum, wet] = dryWet(1 - 0.92 * a, 0.92 * a);
+      const body = chain(input, biquad('highpass', 900, 0.9), biquad('highpass', 900, 0.9),
+        biquad('lowpass', 4200, 0.9), biquad('lowpass', 4200, 0.9), biquad('peaking', 2300, 1.8, 8));
+      // plastic shell: a 1.1 ms copy added back (comb notches), then the tiny speaker breaking up
+      const shell = level(0.45);
+      const shellSum = level(1);
+      body.connect(shellSum);
+      chain(body, delay(0.0011, 0.01), shell, shellSum);
+      chain(shellSum, shaper(softDriveCurve(2.4 + 1.6 * a)), biquad('highpass', 500), level(0.85), wet);
+      return sum;
+    }
+
+    if (type === 'walkie') {
+      // band and grit here; the hiss and the squelch at the end of each line come from the PCM pass
+      const [sum, wet] = dryWet(1 - 0.92 * a, 0.92 * a);
+      chain(input, biquad('highpass', 450, 0.9), biquad('highpass', 450, 0.9), biquad('lowpass', 2900, 0.9),
+        biquad('lowpass', 2900, 0.9), biquad('peaking', 1800, 1.4, 5), shaper(asymmetricDriveCurve(3 + 3 * a)),
+        biquad('highpass', 300), level(0.75), wet);
+      return sum;
+    }
+
+    if (type === 'ktv') {
+      const [sum, wet] = dryWet(1, 0.55 * a);
+      const pres = chain(input, biquad('peaking', 3000, 0.9, 1.5 * a));
+      // the karaoke echo: about 140 ms, each repeat darker; two taps a little apart for width
+      echoLoop(pres, 0.14, 0.42, 280, 3400, wet, 1, -0.35);
+      echoLoop(pres, 0.152, 0.4, 280, 3200, wet, 0.85, 0.35);
+      combRoom(pres, [23, 29, 37], 0.5, 4200, wet, 0.45);
+      return sum;
+    }
+
+    if (type === 'bathroom') {
+      const [sum, wet] = dryWet(1 - 0.15 * a, 0.5 * a);
+      const box = chain(input, biquad('peaking', 420, 1.1, 3.5 * a));
+      combRoom(box, [7.7, 9.1, 11.3, 13.9, 16.1, 18.7], 0.78, 9000, wet, 1);
+      // the voice itself a little boxy too
+      const boxy = level(0.25 * a);
+      chain(box, boxy, sum);
+      return sum;
+    }
+
+    if (type === 'stadium') {
+      const [sum, wet] = dryWet(1 - 0.1 * a, 0.6 * a);
+      // the stands answer late and far: two big echoes, left and right
+      for (const [sec, g, p] of [[0.23, 0.55, -0.55], [0.47, 0.35, 0.55]]) {
+        chain(input, delay(sec, 1), biquad('highpass', 250), biquad('lowpass', 2200), level(g), pan(p), wet);
+      }
+      const pre = chain(input, delay(0.06, 0.2));
+      combRoom(pre, [41, 47, 53, 61], 0.86, 3500, wet, 0.6);
+      return sum;
+    }
+
+    if (type === 'cave') {
+      // the voice a little deeper (low shelf, no delay), under a dark, long rock-wall tail and an echo
+      const sum = level(1);
+      const wet = level(0.62 * a);
+      chain(input, biquad('lowshelf', 160, 0.7, 3 * a), level(1 - 0.2 * a), sum);
+      combRoom(input, [59, 67, 73, 83, 97], 0.88, 1500, wet, 1);
+      echoLoop(input, 0.19, 0.3, 150, 1200, wet, 0.5, 0);
+      wet.connect(sum);
+      return sum;
+    }
+
+    if (type === 'slapback') {
+      const [sum, wet] = dryWet(1, 0.5 * a);
+      const tape = chain(input, delay(0.105, 0.5), biquad('highpass', 350), biquad('lowpass', 4000),
+        shaper(softDriveCurve(1.5)));
+      const fb = level(0.12);
+      // one short repeat, a faint second one through the loop
+      const back = delay(0.105, 0.5);
+      chain(tape, fb, back, tape);
+      tape.connect(wet);
+      return sum;
+    }
+
+    if (type === 'choir') {
+      const [sum, wet] = dryWet(1 - 0.1 * a, 0.38 * a);
+      const voices = chain(input, biquad('highpass', 200), biquad('lowpass', 7000));
+      for (const [ms, hz, p] of [[18, 0.31, -0.8], [24, 0.43, 0.3], [29, 0.57, -0.3], [35, 0.71, 0.8]]) {
+        const d = delay(ms / 1000, 0.1);
+        const depth = level(0.0025);
+        chain(lfo(hz), depth, d.delayTime);
+        chain(voices, d, pan(p), wet);
+      }
+      return sum;
+    }
+
+    if (type === 'phaser') {
+      const m = 1 + 0.5 * a;              // the notches take some loudness away; this gives it back
+      const [sum, wet] = dryWet((1 - 0.45 * a) * m, 0.5 * a * m);
+      const sweep = lfo(0.4);
+      let node = input;
+      for (const base of [300, 520, 900, 1500, 2600, 4200]) {
+        const ap = biquad('allpass', base, 0.7);
+        const depth = level(base * 0.6 * a);
+        chain(sweep, depth, ap.frequency);
+        node.connect(ap);
+        node = ap;
+      }
+      node.connect(wet);
+      return sum;
+    }
+
+    if (type === 'autowah') {
+      const [sum, wet] = dryWet(1 - 0.6 * a, 1.9 * a);
+      // envelope: |x| smoothed to about 8 Hz, opening the band-pass from 350 Hz upward as the voice gets louder
+      const rect = shaper(Float32Array.from({ length: 2049 }, (_, i) => Math.abs(i / 1024 - 1)));
+      const env = chain(input, rect, biquad('lowpass', 8, 0.5), biquad('lowpass', 8, 0.5));
+      const band = biquad('bandpass', 350, 3.5);
+      chain(env, level(7000 * a), band.frequency);
+      chain(input, band, wet);
       return sum;
     }
 
