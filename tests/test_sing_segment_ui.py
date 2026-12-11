@@ -271,11 +271,12 @@ assert.equal(bndTime.value, fmt(draft.parts[9].start));
 assert.equal(markers()[8].classList.contains('selected'), true);
 assert.equal(markers()[8].getAttribute('aria-pressed'), 'true');
 
-// [2026-12-11] Boundaries are not dragged on the timeline any more (a slip of the mouse moved them): no pointer
-// handlers, a pointer cursor, and the label says what it is
+// [2026-12-11] Boundaries are not moved on the timeline any more (a slip of the mouse, or an arrow key after a click,
+// moved them): no pointer or key handlers, a pointer cursor, and the label says what it is
 for (const m of markers()) {
   assert.equal(m.onpointerdown ?? null, null, 'a timeline boundary must not start a drag');
   assert.equal(m.onpointermove ?? null, null);
+  assert.equal(m.onkeydown ?? null, null, 'arrow keys on a timeline boundary must not move it');
 }
 assert.ok(markers()[8].getAttribute('aria-label').startsWith('分界 9，'), markers()[8].getAttribute('aria-label'));
 assert.ok(!/\.segment-marker\{[^}]*ew-resize/.test(css), 'the boundary must not show a drag cursor');

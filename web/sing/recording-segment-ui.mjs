@@ -279,9 +279,8 @@ export function createSegmentRecording(options) {
     draft.parts.forEach((p,i)=>{
       const b=document.createElement('button');const partOrig=isOriginalSegmentSource(p.takeId);b.type='button';b.className='segment-block'+(i===selected?' selected':'')+(partOrig?' use-original':'')+(capture&&capture.partId===p.id?' recording':'');b.style.width=(p.end-p.start)/draft.duration*100+'%';b.textContent=partOrig?`${i+1} 原`:String(i+1);b.title=`${p.name} ${fmt(p.start)}–${fmt(p.end)}${partOrig?'（使用原音檔）':''}`;b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(i===selected));b.disabled=locked;b.onclick=()=>{if(busy()||conflict)return;selectSegmentIndex(i);};$('timeline').append(b);
       if(i){const marker=document.createElement('button');marker.type='button';marker.className='segment-marker'+(i===boundary?' selected':'');marker.style.left=p.start/draft.duration*100+'%';marker.title=`${i}（第 ${i}／${i+1} 段）｜${fmt(p.start)}`;marker.setAttribute('aria-label',`分界 ${i}，${fmt(p.start)}`);marker.setAttribute('aria-pressed',String(i===boundary));marker.disabled=locked;marker.textContent='│';marker.onclick=()=>{if(busy()||conflict)return;selectBoundaryIndex(i);};
-        marker.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();selectBoundaryIndex(i,{renderNow:false});change(()=>moveBoundary(draft,i,p.start+(e.key==='ArrowRight'?1:-1)*Number($('step').value)));}};
-        // [2026-12-11] No dragging: a small slip of the mouse moved the boundary. Clicking selects it; the time is
-        // changed below (time field, earlier/later, arrow keys on the selected marker).
+        // [2026-12-11] No dragging and no arrow keys on the marker: a slip of the mouse (or a key press after a
+        // click) moved the boundary. Clicking selects it; the time is changed below (time field, earlier/later).
         $('timeline').append(marker);}
     });
     const eligible=validRows();
