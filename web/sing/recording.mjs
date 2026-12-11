@@ -5,7 +5,7 @@ import { recordingSofteningSuffix, recordingEffectsSuffix } from './recording-so
 import {remixRecording,wavBlob,delaySeconds,recordingDelaySuffix} from './recording-process.mjs';
 import { createRecordingPost } from './recording-post.mjs';
 import { createRecordingMix, mixSettings } from './recording-mix.mjs';
-import { RecordingStore, isPostRecording, recordingLock } from './recording-store.mjs';
+import { RecordingStore, isPostRecording, recordingLineageRoot, recordingLock } from './recording-store.mjs';
 import {createRecordingReview, matchesRecordingReference, recordingReviewKey} from './recording-review.mjs';
 import { createPCMRecorders } from './recording-pcm.mjs';
 import { recordingSceneDefaultsVersion } from './recording-scenes.mjs';
@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id);
 export function createSingerRecorder(options) {
   const store = new RecordingStore({status:text=>{$('recording-storage-status').textContent=text;}});
   try { const saved = localStorage.getItem('karaoke.recording-mode.v1'); if (['voice','mix','off'].includes(saved)) $('recording-mode').value = saved; } catch {}
-  let active = null, operation = 0, stopping = Promise.resolve(), previewURL = null, cachedAll = null, lastScopeKey = null;
+  let active = null, operation = 0, stopping = Promise.resolve(), previewURL = null, cachedAll = null, lastScopeKey = null, selectedLineage = { id: '', rootId: '' };
   // [SIGN2MV] while a take is being finished and saved, leaving the page asks first
   let saving = 0;
   window.addEventListener('beforeunload', event => { if (saving > 0) { event.preventDefault(); event.returnValue = ''; } });
@@ -54,14 +54,41 @@ export function createSingerRecorder(options) {
     const ref = options.reference?.(), scoped = Boolean(ref && $('post-filter-current')?.checked);
     return `${scoped ? '1' : '0'}:${scoped ? (recordingReviewKey(ref) || ref?.videoId || '') : ''}`;
   }
+  function updateListLineage() {
+    const list = $('recording-list');
+    if (!list) return;
+    for (const li of list.children) {
+      if (!li.dataset.recordingId) continue;
+      const inFamily = Boolean(selectedLineage.rootId && li.dataset.lineageRoot === selectedLineage.rootId);
+      const isCurrent = Boolean(selectedLineage.id && li.dataset.recordingId === selectedLineage.id);
+      li.classList.toggle('recording-lineage-match', inFamily);
+      li.classList.toggle('recording-lineage-current', isCurrent);
+      const badge = li.querySelector('.lineage-badge');
+      if (!badge) continue;
+      if (!inFamily) {
+        badge.hidden = true;
+        badge.textContent = '';
+      } else {
+        badge.hidden = false;
+        badge.textContent = isCurrent ? '目前選中' : (li.dataset.isRemix === '1' ? '同源後製' : '同源原始錄音');
+      }
+    }
+  }
   function renderList(all) {
-    const rows = all.filter(isPostRecording), ref = options.reference?.(), scoped = Boolean(ref && $('post-filter-current')?.checked), listRows = scoped ? rows.filter(r => matchesRecordingReference(r, ref)) : rows, list = $('recording-list');
+    const rows = all.filter(isPostRecording), byId = new Map(rows.map(r => [r.id, r])), ref = options.reference?.(), scoped = Boolean(ref && $('post-filter-current')?.checked), listRows = scoped ? rows.filter(r => matchesRecordingReference(r, ref)) : rows, list = $('recording-list');
     lastScopeKey = scopeKey();
     list.replaceChildren();
     if (!listRows.length) { const li = document.createElement('li'); li.textContent = scoped ? '目前歌曲音軌尚無演唱錄音。' : '尚無演唱錄音。'; list.append(li); }
     for (const row of listRows) {
-      const li = document.createElement('li'), label = document.createElement('strong'), info = document.createElement('small'), buttons = document.createElement('div');
+      const li = document.createElement('li'), titleRow = document.createElement('div'), label = document.createElement('strong'), badge = document.createElement('span'), info = document.createElement('small'), buttons = document.createElement('div');
+      li.dataset.recordingId = row.id;
+      li.dataset.lineageRoot = recordingLineageRoot(row, byId);
+      li.dataset.isRemix = row.parentId ? '1' : '0';
+      titleRow.className = 'recording-title-row';
+      badge.className = 'lineage-badge';
+      badge.hidden = true;
       label.dataset.i18nUser=''; label.textContent = row.title + recordingEffectsSuffix(row)+recordingSofteningSuffix(row)+recordingTuningSuffix(row) + (recordingDelaySuffix(row) ? ' '+recordingDelaySuffix(row) : '');
+      titleRow.append(label, badge);
       info.textContent = `${new Date(row.created).toLocaleString()} · ${row.mode === 'mix' ? (row.stems?.includes('backing') ? '歌唱者＋配樂／和音' : '歌唱者＋配樂（無獨立和音）') : '歌唱者'}${row.balance ? (row.balance.manual ? ' · 手動＋自動' : ' · 自動平衡') : ''} · ${row._archiveRoot?'歌曲庫錄音目錄':'瀏覽器待搬存'} · ${Math.round(row.seconds)} 秒${Number.isFinite(row.appliedDelayMs)?' · 歌聲校正 '+row.appliedDelayMs+' ms':''}${row.complete ? '' : ' · 未正常結束，保留已儲存片段'}`;
       buttons.className = 'button-row';
       for (const [text, action] of [
@@ -73,8 +100,9 @@ export function createSingerRecorder(options) {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = text;
         button.addEventListener('click', async () => { button.disabled = true; try { await action(); } catch (error) { status(error.message); } finally { button.disabled = false; } }); buttons.append(button);
       }
-      li.append(label, info, buttons); list.append(li);
+      li.append(titleRow, info, buttons); list.append(li);
     }
+    updateListLineage();
   }
   async function render(savedId = null) {
     const all=await store.list(),rows=all.filter(isPostRecording);
@@ -305,6 +333,7 @@ export function createSingerRecorder(options) {
   });
   controls();
   window.addEventListener('pagehide',()=>{stop();clearInterval(timer);clearPreview();});
+  window.addEventListener('recording-post-selected',e=>{selectedLineage={id:e.detail?.id||'',rootId:e.detail?.rootId||''};updateListLineage();});
   render().catch(error=>status('瀏覽器錄音儲存不可用：'+error.message));
   // [SIGN2MV] the dry vocal of the take being recorded, for RMVPE scoring (rmvpe-score.mjs)
   function live(){

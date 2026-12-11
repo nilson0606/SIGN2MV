@@ -10,6 +10,7 @@ export const rescueOptions=[
   {id:'mud',key:'muddyBoxy',tag:'動態消悶'},
   {id:'plosives',key:'plosives',tag:'消低頻噴麥'},
   {id:'hf-plosives',key:'hfPlosives',tag:'消高頻噴麥'},
+  {id:'phlegm',key:'phlegmClean',tag:'去卡痰淨化'},
   {id:'pitch',key:'pitchDrift',tag:'走音微調'},
 ];
 export function repairSettings(value={}){
@@ -405,7 +406,7 @@ function reduceBreaths(channels,rate,analysis,amount){
 }
 function spectralCleanup(channels,rate,analysis,settings,rescue,progress){
   const n=2048,hop=512,bins=n/2+1,fft=new FFT(n),win=Float64Array.from({length:n},(_,i)=>Math.sin(Math.PI*(i+.5)/n)),re=channels.map(()=>new Float64Array(n)),im=channels.map(()=>new Float64Array(n)),power=new Float64Array(bins),noise=new Float64Array(bins),gain=new Float64Array(bins).fill(1),prevGain=new Float64Array(bins).fill(1),prevPostSnr=new Float64Array(bins).fill(1),cleanBuf=new Float64Array(bins),length=channels[0].length;
-  const anyRescueSpectral=!!(rescue.harshHighs||rescue.muddyBoxy||rescue.plosives||rescue.hfPlosives);
+  const anyRescueSpectral=!!(rescue.harshHighs||rescue.muddyBoxy||rescue.plosives||rescue.hfPlosives||rescue.phlegmClean);
   const frameAt=center=>{power.fill(0);for(let c=0;c<channels.length;c++){im[c].fill(0);for(let j=0;j<n;j++)re[c][j]=(channels[c][center+j-n/2]??0)*win[j];fft.run(re[c],im[c]);for(let k=0;k<bins;k++)power[k]+=(re[c][k]**2+im[c][k]**2)/channels.length;}};
   const voicedFrames=analysis.frames.filter(f=>f.hz&&f.confidence>=.65&&f.rms>.003);
   const activeFrames=voicedFrames.length?voicedFrames:analysis.frames.filter(f=>f.rms>.003);
@@ -435,6 +436,11 @@ function spectralCleanup(channels,rate,analysis,settings,rescue,progress){
   const mudMin=clampBin(200),mudMax=clampBin(520),mudTaperMin=clampBin(180),mudTaperMax=clampBin(560),clearMin=clampBin(600),clearMax=clampBin(3600);
   const subMin=Math.max(1,Math.floor(20/binHz)),subMax=clampBin(135),popTaperLo=clampBin(120),popTaperHi=clampBin(175),midPopMin=clampBin(250),midPopMax=clampBin(2500);
   const voBodyMin=clampBin(150),voBodyMax=clampBin(1800),hfPopTaperLo=clampBin(2000),hfPopTaperHi=clampBin(2500),hfPopMax=clampBin(Math.min(12000,rate*.44));
+  const phlegmHzTrack=rescue.phlegmClean?bridgedHzTrack(analysis.frames):null;
+  const phlegmGain=rescue.phlegmClean?new Float32Array(bins).fill(1):null;
+  const phlegmRaw=rescue.phlegmClean?new Float32Array(bins):null;
+  const phlegmMinBin=clampBin(50),phlegmMaxBin=clampBin(Math.min(5600,rate*.44));
+  const raspMinHz=1050,raspMaxHz=Math.min(5200,rate*.42),highFricMin=clampBin(5500);
 
   let baseHarshRatio=.28,baseSqueezeRatio=.35;
   const medianHz=voicedFrames.length?median(voicedFrames.map(f=>f.hz)):0;
@@ -493,7 +499,8 @@ function spectralCleanup(channels,rate,analysis,settings,rescue,progress){
         gain[k]+=(smoothed-gain[k])*.45;
       }
     }
-    const af=(rescue.harshHighs||rescue.hfPlosives)?analysis.frames[clamp(Math.round(center/rate/analysis.hop),0,analysis.frames.length-1)]:null;
+    const fi=clamp(Math.round(center/rate/analysis.hop),0,analysis.frames.length-1);
+    const af=(rescue.harshHighs||rescue.hfPlosives||rescue.phlegmClean)?analysis.frames[fi]:null;
     if(rescue.harshHighs){
       const highPitchGate=medianHz>0&&af?.hz?clamp((af.hz/medianHz-1.25)/.45,0,1):0;
       const loudGate=voiceLevel>1e-4?clamp((frameRms/voiceLevel-1.15)/.75,0,1):clamp((frameRms-.015)/.06,0,1);
@@ -557,6 +564,96 @@ function spectralCleanup(channels,rate,analysis,settings,rescue,progress){
       const hfTarget=10**(-16*hfAct/20);
       hfPopGain+=(hfTarget-hfPopGain)*(1-Math.exp(-dt/(hfTarget<hfPopGain?.003:.04)));
     }
+    if(rescue.phlegmClean){
+      phlegmRaw.fill(0);
+      let f0=phlegmHzTrack[fi];
+      let fricPow=0;
+      for(let k=highFricMin;k<bins;k++)fricPow+=power[k];
+      const fricGuard=clamp((.42-fricPow/Math.max(total,1e-20))/.22,0,1);
+      if(f0&&f0>=75&&f0<=900&&frameRms>.004&&(!af?.hz||af.confidence>=.42)&&fricGuard>.02){
+        if(f0<165&&f0*2<=900){
+          let oddP=0,evenP=0;
+          for(let m=1;m<=6;m++){
+            const c=clamp(Math.round(m*f0/binHz),1,bins-1);
+            let p=0;
+            for(let j=Math.max(1,c-1);j<=Math.min(bins-1,c+1);j++)p+=power[j];
+            if(m%2)oddP+=p;else evenP+=p;
+          }
+          const octaveDrop=medianHz>0&&f0<medianHz*.58&&evenP>oddP*1.15;
+          if(evenP>oddP*2.2||octaveDrop)f0*=2;
+        }
+        let bestF0=f0,bestScore=-1;
+        for(let d=-.025;d<=.0251;d+=.005){
+          const cand=f0*(1+d);
+          let sc=0;
+          for(let m=1;m<=6;m++)sc+=power[clamp(Math.round(m*cand/binHz),1,bins-1)]/(1+.15*m);
+          if(sc>bestScore){bestScore=sc;bestF0=cand;}
+        }
+        f0=bestF0;
+        const prevF0=phlegmHzTrack[Math.max(0,fi-1)]||f0,nextF0=phlegmHzTrack[Math.min(phlegmHzTrack.length-1,fi+1)]||f0;
+        const octSlew=(a,b)=>Math.min(Math.abs(a-b)/Math.max(b,1),Math.abs(a*2-b)/Math.max(b,1),Math.abs(a-b*2)/Math.max(b*2,1));
+        const slew=Math.max(octSlew(prevF0,f0),octSlew(nextF0,f0));
+        const vibGuard=clamp(1-(slew-.03)/.06,.3,1);
+        const combValid=clamp((f0-80)/30,0,1);
+        let fundHarmSum=0,fundHarmCnt=0,subHarmSum=0,subHarmCnt=0;
+        const subTolBins=Math.max(1,Math.round(.14*f0/binHz));
+        for(let m=1;m<=3;m++){
+          const c=Math.round(m*f0/binHz);
+          for(let j=Math.max(1,c-subTolBins);j<=Math.min(bins-1,c+subTolBins);j++){fundHarmSum+=power[j];fundHarmCnt++;}
+        }
+        const fundHarmMean=fundHarmCnt?fundHarmSum/fundHarmCnt:0;
+        if(.78*f0>55){
+          const loB=clampBin(Math.max(50,.35*f0)),hiB=clampBin(.78*f0);
+          for(let j=loB;j<=hiB;j++){subHarmSum+=power[j];subHarmCnt++;}
+        }
+        if(f0>=115){
+          for(const mh of [1.5,2.5]){
+            const c=Math.round(mh*f0/binHz);
+            for(let j=Math.max(1,c-subTolBins);j<=Math.min(bins-1,c+subTolBins);j++){subHarmSum+=power[j];subHarmCnt++;}
+          }
+        }
+        const subHarmMean=subHarmCnt?subHarmSum/subHarmCnt:0;
+        const subRatio=subHarmCnt>0&&fundHarmMean>1e-18?Math.sqrt(subHarmMean/fundHarmMean):0;
+        const subAct=fricGuard*clamp((subRatio-.14)/.28,0,1);
+        let harmPow=0,harmCnt=0,valleyPow=0,valleyCnt=0;
+        const rStart=clampBin(Math.max(raspMinHz,2.6*f0)),rEnd=clampBin(raspMaxHz);
+        for(let k=rStart;k<=rEnd;k++){
+          const hz=k*binHz,distHz=Math.abs(hz-Math.round(hz/f0)*f0);
+          const onHarmHz=Math.min(.32*f0,Math.max(1.3*binHz,.16*f0+.012*hz));
+          const valMinHz=Math.min(.42*f0,Math.max(1.7*binHz,.26*f0+.012*hz));
+          if(distHz<=onHarmHz){harmPow+=power[k];harmCnt++;}
+          else if(distHz>=valMinHz){valleyPow+=power[k];valleyCnt++;}
+        }
+        const raspRatio=valleyCnt&&harmCnt&&harmPow>1e-18?Math.sqrt((valleyPow/valleyCnt)/(harmPow/harmCnt)):0;
+        const raspAct=combValid*fricGuard*clamp((raspRatio-.14)/.24,0,1);
+        if(subAct>.01||raspAct>.01){
+          for(let k=phlegmMinBin;k<=phlegmMaxBin;k++){
+            const hz=k*binHz;
+            if(hz<.88*f0){
+              if(subAct>.01){
+                const w=hz<=.72*f0?1:.5+.5*Math.cos(Math.PI*clamp((hz-.72*f0)/Math.max(1,.16*f0),0,1));
+                phlegmRaw[k]=-12*subAct*w;
+              }
+            }else if(combValid>.01&&hz>=1.15*f0){
+              const distHz=Math.abs(hz-Math.round(hz/f0)*f0);
+              const protHz=Math.min(.36*f0,Math.max(1.3*binHz,.16*f0+.012*hz));
+              const fullHz=Math.min(.48*f0,Math.max(protHz+.8*binHz,.32*f0));
+              if(distHz>protHz){
+                const valleyW=.5-.5*Math.cos(Math.PI*clamp((distHz-protHz)/Math.max(1,fullHz-protHz),0,1));
+                const lowDipW=hz<=1150?1:hz<1450?.5+.5*Math.cos(Math.PI*(hz-1150)/300):0;
+                const raspBandW=hz<950?0:hz<1250?.5-.5*Math.cos(Math.PI*(hz-950)/300):hz>4800?.5+.5*Math.cos(Math.PI*clamp((hz-4800)/800,0,1)):1;
+                const hiGuard=hz>2500?vibGuard:1;
+                phlegmRaw[k]=Math.max(-11,(-9.5*subAct*lowDipW-10.5*Math.max(raspAct,subAct*.6)*raspBandW*hiGuard)*combValid*valleyW);
+              }
+            }
+          }
+        }
+      }
+      for(let k=phlegmMinBin;k<=phlegmMaxBin;k++){
+        const tg=10**(phlegmRaw[k]/20),tau=tg<phlegmGain[k]?.012:.085;
+        phlegmGain[k]+=(tg-phlegmGain[k])*(1-Math.exp(-dt/tau));
+      }
+    }
     for(let k=0;k<bins;k++){
       const hz=k*binHz;
       const band=settings.deess?clamp((hz-deessHz*.6)/(deessHz*.35),0,1):0;
@@ -581,6 +678,7 @@ function spectralCleanup(channels,rate,analysis,settings,rescue,progress){
         const w=k>=hfPopTaperHi?1:.5-.5*Math.cos(Math.PI*(k-hfPopTaperLo)/Math.max(1,hfPopTaperHi-hfPopTaperLo));
         mask*=1+(hfPopGain-1)*w;
       }
+      if(rescue.phlegmClean&&k>=phlegmMinBin&&k<=phlegmMaxBin)mask*=phlegmGain[k];
       for(let c=0;c<channels.length;c++){re[c][k]*=mask;im[c][k]*=mask;if(k>0&&k<n/2){re[c][n-k]*=mask;im[c][n-k]*=mask;}}
     }
     for(let c=0;c<channels.length;c++){fft.run(re[c],im[c],true);for(let j=0;j<n;j++){const at=center+j-n/2;if(at<0||at>=length)continue;out[c][at]+=re[c][j]*win[j];if(c===0)weights[at]+=win[j]**2;}}
@@ -656,7 +754,7 @@ export function repairChannels(channels,rate,value,meta={},shift=0,progress=()=>
   if(!Array.isArray(channels)||!channels.length||channels.some(x=>!(x instanceof Float32Array)||x.length!==channels[0].length)||!Number.isFinite(rate)||rate<8000||rate>192000)throw Error('無效的人聲音訊。');
   if(channels.some(x=>x.some(v=>!Number.isFinite(v))))throw Error('原始歌聲含有無效取樣，無法處理。');
   if(!channels[0].length)return {channels,noiseLearned:false};
-  const anyRescueSpectral=settings.rescue.harshHighs||settings.rescue.muddyBoxy||settings.rescue.plosives||settings.rescue.hfPlosives;
+  const anyRescueSpectral=settings.rescue.harshHighs||settings.rescue.muddyBoxy||settings.rescue.plosives||settings.rescue.hfPlosives||settings.rescue.phlegmClean;
   const hasAutotune=hasSpecialFxType(value,'autotune'),hasPitchShiftFx=hasAnyPitchShiftFx(value),hasTextureFx=hasAnyTextureSpecialFx(value);
   const needsAnalysis=!!(settings.cleanup.noise||settings.cleanup.deess||settings.cleanup.breath||settings.pitchCorrection.amount||anyRescueSpectral||settings.rescue.loudPeaks||settings.rescue.weakNotes||settings.rescue.pitchDrift||hasAutotune||hasPitchShiftFx);
   let analysis=null,noiseLearned=false;

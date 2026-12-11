@@ -1,6 +1,6 @@
 import {localizedConfirm} from './i18n.mjs';
 import { recordingTuningSuffix } from './recording-tune.mjs';
-import { isPostRecording } from './recording-store.mjs';
+import { isPostRecording, recordingLineageRoot } from './recording-store.mjs';
 import { matchesRecordingReference } from './recording-review.mjs';
 import {createMV} from './mv-client.mjs';
 import {createMVLibrary} from './mv-library-client.mjs';
@@ -104,7 +104,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const activeRepair=[['noise','降噪'],['deess','齒音'],['breath','呼吸'],['pitch-correction','音準']].filter(([id])=>Number($('post-'+id).value)>0).map(([id,label])=>`${label} ${$('post-'+id).value}%`);
     $('post-repair-summary').textContent=activeRepair.length?activeRepair.join(' · '):'降噪 · 齒音 · 呼吸聲 · 音準（全部關閉）';
     const activeRescue=rescueOptions.filter(({id})=>$('post-rescue-'+id).checked).map(({tag})=>tag);
-    $('post-rescue-summary').textContent=activeRescue.length?`已勾選 ${activeRescue.length} 項：`+activeRescue.join(' · '):'已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥 · 走音微調）';
+    $('post-rescue-summary').textContent=activeRescue.length?`已勾選 ${activeRescue.length} 項：`+activeRescue.join(' · '):'已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥 · 去卡痰淨化 · 走音微調）';
     $('post-deess-hz-value').textContent=$('post-deess-hz').value+' Hz';$('post-pitch-speed-value').textContent=$('post-pitch-speed').value+' ms';
     $('post-reverb-space-help').textContent=reverbSpacePresets[$('post-reverb-space').value]?.help??'';
     for(const band of ['low','mid','high'])$('post-eq-'+band+'-value').textContent=$('post-eq-'+band).value+' dB';
@@ -281,10 +281,31 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('post-audition-quick').disabled=busy||!editable;
     updateDirtyHint();
   }
+  function syncLineageHighlight(){
+    const byId=new Map(allRows.map(r=>[r.id,r]));
+    const selectedId=selected?.id||'';
+    const selectedRoot=selected?recordingLineageRoot(selected,byId):'';
+    for(const selectEl of [$('post-recording'),$('score-recording')]){
+      if(!selectEl)continue;
+      for(const o of selectEl.options){
+        if(!o.value){o.classList.remove('lineage-match','lineage-current');continue;}
+        const row=byId.get(o.value);
+        const inFamily=Boolean(selectedRoot&&row&&recordingLineageRoot(row,byId)===selectedRoot);
+        const isCurrent=Boolean(selectedId&&o.value===selectedId);
+        o.classList.toggle('lineage-match',inFamily);
+        o.classList.toggle('lineage-current',isCurrent);
+        const base=o.dataset.baseLabel??o.textContent;
+        o.dataset.baseLabel=base;
+        o.textContent=inFamily?'● '+base:base;
+      }
+    }
+    window.dispatchEvent(new CustomEvent('recording-post-selected',{detail:{id:selectedId,rootId:selectedRoot}}));
+  }
   function choose({preserveComparison=false}={}){
     if(preserveComparison)audition?.remember();
     clearAudio();previewSources=null;selected=rows.find(x=>x.id===$('post-recording').value)||null;
     $('score-recording').value=$('post-recording').value;
+    syncLineageHighlight();
     $('rescore-status').textContent=selected?'已選取錄音，可調整設定後重新評分。':'請先保存一段演唱錄音。';
     $('post-reference-source').value='original';
     $('post-softening').value=selected?.vocalSoftening?.strength||'off';
@@ -310,14 +331,14 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     if($('post-filter-label'))$('post-filter-label').textContent=ref?`只顯示目前歌曲音軌（${scopedCount}／${allRows.length} 筆）`:`只顯示目前歌曲音軌（未載入歌曲，顯示全部 ${allRows.length} 筆）`;
     $('post-delete-all').textContent=scoped?'清除此音軌全部':'清除全部';
     const old=$('post-recording').value;
-    const options=rows.map(row=>{const o=document.createElement('option');o.value=row.id;o.textContent=`${row.title}${recordingEffectsSuffix(row)}${recordingSofteningSuffix(row)}${recordingTuningSuffix(row)}${recordingDelaySuffix(row)?" "+recordingDelaySuffix(row):""} · ${new Date(row.created).toLocaleString()}`;return o;});
+    const options=rows.map(row=>{const o=document.createElement('option');o.value=row.id;const labelText=`${row.title}${recordingEffectsSuffix(row)}${recordingSofteningSuffix(row)}${recordingTuningSuffix(row)}${recordingDelaySuffix(row)?" "+recordingDelaySuffix(row):""} · ${new Date(row.created).toLocaleString()}`;o.dataset.baseLabel=labelText;o.textContent=labelText;return o;});
     const emptyText=scoped?'目前歌曲音軌尚無已保存錄音':'尚無錄音';
     const makeEmpty=()=>{const o=document.createElement('option');o.value='';o.textContent=emptyText;return o;};
     $('post-recording').replaceChildren(...(options.length?options:[makeEmpty()]));
     $('score-recording').replaceChildren(...(options.length?options.map(o=>o.cloneNode(true)):[makeEmpty()]));
     if(keepSelection&&rows.some(r=>r.id===old)){
       $('post-recording').value=old;
-      if(selected?.id===old){selected=rows.find(r=>r.id===old);$('score-recording').value=old;controls();return;}
+      if(selected?.id===old){selected=rows.find(r=>r.id===old);$('score-recording').value=old;syncLineageHighlight();controls();return;}
     }
     if(!busy)choose();else controls();
   }
@@ -519,7 +540,8 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
       if(row.mode==='mix')for(const stem of row.stems){const response=await localRequest(backingRoute(row,stem));tracks.push(await context.decodeAudioData(await response.arrayBuffer()));}
       status(softening.id==='off'?'正在校正歌聲位置並合成…':`正在套用${softening.label}歌聲柔化並合成…`);
       const audio=await remixRecording(raw,tracks,row,delayMs,{softening:softening.id,volume,effects,edit,progress:status}),blob=wavBlob(audio);
-      const result={id:crypto.randomUUID(),title:row.title,videoId:row.videoId,mode:row.mode,stems:row.stems,mime:'audio/wav',created:Date.now(),seconds:audio.duration,bytes:blob.size,complete:true,parentId:row.id,delayMs,appliedDelayMs:delayMs,vocalSoftening:{version:2,strength:softening.id}};
+      const byId=new Map(allRows.map(r=>[r.id,r]));
+      const result={id:crypto.randomUUID(),title:row.title,videoId:row.videoId,mode:row.mode,stems:row.stems,mime:'audio/wav',created:Date.now(),seconds:audio.duration,bytes:blob.size,complete:true,parentId:row.id,rootId:recordingLineageRoot(row,byId),delayMs,appliedDelayMs:delayMs,vocalSoftening:{version:2,strength:softening.id}};
       result.postVolume=volume;
       result.vocalEffects=effects;
       result.postScene={version:1,id:matchingRecordingScene(effects)||'custom'};

@@ -367,7 +367,7 @@
       <select id="post-master-preset" aria-describedby="post-master-status"><option value="">— 選擇精修範本（立即套用一整組參數，可再微調） —</option></select>
       <p id="post-master-status" class="help" role="status">一鍵套用「低切＋精準去噪／齒音＋壓縮＋空氣感＋250 Hz 潔淨殘響＋伴奏讓位＋響度標準化」，馬上聽出落差。</p>
     </div>
-    <details id="post-rescue-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>🩺 常見瑕疵自動補救（打勾自動偵測）</strong><span id="post-rescue-summary">已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥 · 走音微調）</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
+    <details id="post-rescue-panel" class="post-effects"><summary><span class="post-effects-heading"><strong>🩺 常見瑕疵自動補救（打勾自動偵測）</strong><span id="post-rescue-summary">已關閉（高音消刺 · 爆音壓穩 · 弱音補量 · 動態消悶 · 消低頻噴麥 · 消高頻噴麥 · 去卡痰淨化 · 走音微調）</span></span><span class="post-effects-toggle"><span class="when-closed">點此展開</span><span class="when-open">收合設定</span></span></summary>
       <fieldset id="post-rescue-fields" disabled><legend>只對偵測到的瑕疵段落動態出手，平常唱得好的句子幾乎不動</legend>
         <p class="help">可與上方任一「✨ 一鍵錄音室精修」疊加打勾；只處理乾淨原始歌聲，不影響伴奏與和音。</p>
         <div class="post-rescue-grid">
@@ -377,6 +377,7 @@
           <label class="check-option"><input id="post-rescue-mud" type="checkbox"><span><strong>鼻音／胸悶混濁自動消悶</strong><small>僅在 200–520 Hz 鼻音悶濁能量明顯過重時動態削減，平常不抽薄聲音厚度。</small></span></label>
           <label class="check-option"><input id="post-rescue-plosives" type="checkbox"><span><strong>低頻噴麥／噗噗聲自動消除</strong><small>偵測 135 Hz 以下突發氣流低頻轟響瞬間濾除，保留正常歌聲與低音。</small></span></label>
           <label class="check-option"><input id="post-rescue-hf-plosives" type="checkbox"><span><strong>高頻噴麥／氣爆聲自動消除</strong><small>偵測無音高或高頻過載的「ㄆ／ㄊ／氣流」短瞬間爆衝（2.5–12 kHz）瞬間壓穩，保留正常咬字與亮澤。</small></span></label>
+          <label class="check-option"><input id="post-rescue-phlegm" type="checkbox"><span><strong>卡痰／喉嚨呼嚕聲自動淨化</strong><small>僅在有音高母音偵測到聲帶次諧波呼嚕（0.5× 音高）或泛音縫隙刮擦雜訊（1.1–5.6 kHz）時動態淨化，保留正常咬字子音、自然顫音與主歌原味。</small></span></label>
           <label class="check-option"><input id="post-rescue-pitch" type="checkbox"><span><strong>走音／偏音自動微調修正</strong><small>以音符中心零延遲偵測偏音（±18 音分內不動），優先對齊原唱旋律（保留八度與自然顫音），唱準的句子不干預；若已開啟手動音準修正或電音 Auto-Tune 則自動退讓。</small></span></label>
         </div>
         <button id="post-rescue-reset" type="button" class="secondary">全部取消勾選</button>

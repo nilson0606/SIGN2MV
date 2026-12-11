@@ -516,9 +516,11 @@ const allOff = soften.vocalEffects({ rescue: Object.fromEntries(repair.rescueOpt
 assert.equal(allOff.rescue, undefined, 'All-false rescue must omit the rescue key');
 
 const withHarsh = soften.vocalEffects({ rescue: { harshHighs: true, loudPeaks: true } });
-assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false, hfPlosives: false, pitchDrift: false });
+assert.deepEqual(withHarsh.rescue, { harshHighs: true, loudPeaks: true, weakNotes: false, muddyBoxy: false, plosives: false, hfPlosives: false, phlegmClean: false, pitchDrift: false });
 const sfx = soften.recordingEffectsSuffix({ vocalEffects: withHarsh, postVolume: {} });
 assert.ok(sfx.includes('補救_高音消刺+爆音壓穩'), sfx);
+const phlegmSfx = soften.recordingEffectsSuffix({ vocalEffects: soften.vocalEffects({ rescue: { phlegmClean: true } }), postVolume: {} });
+assert.ok(phlegmSfx.includes('補救_去卡痰淨化'), phlegmSfx);
 const pitchSfx = soften.recordingEffectsSuffix({ vocalEffects: soften.vocalEffects({ rescue: { pitchDrift: true } }), postVolume: {} });
 assert.ok(pitchSfx.includes('補救_走音微調'), pitchSfx);
 
@@ -532,6 +534,11 @@ const hfDiffs = audition.settingDifferences(
   { effects: {} },
 );
 assert.ok(hfDiffs.some((d) => d.label === '高頻噴麥／氣爆聲自動消除' && d.a === '開啟' && d.b === '關閉'));
+const phlegmDiffs = audition.settingDifferences(
+  { effects: { rescue: { phlegmClean: true } } },
+  { effects: {} },
+);
+assert.ok(phlegmDiffs.some((d) => d.label === '卡痰／喉嚨呼嚕聲自動淨化' && d.a === '開啟' && d.b === '關閉'));
 const pDiffs = audition.settingDifferences(
   { effects: { rescue: { pitchDrift: true } } },
   { effects: {} },
@@ -546,6 +553,7 @@ for (const key of [
   '鼻音／胸悶混濁自動消悶',
   '低頻噴麥／噗噗聲自動消除',
   '高頻噴麥／氣爆聲自動消除',
+  '卡痰／喉嚨呼嚕聲自動淨化',
   '走音／偏音自動微調修正',
   '走音自動微調修正',
   '全部取消勾選',
@@ -662,6 +670,112 @@ const synthVoice = (t, f0, amp) => amp * (0.7 * Math.sin(2 * Math.PI * f0 * t) +
   const blastDrop = rmsDb(sig, 1.05, 1.45) - rmsDb(out, 1.05, 1.45);
   assert.ok(cleanDelta < 0.5, `hfPlosives changed clean voiced vowel by ${cleanDelta} dB`);
   assert.ok(blastDrop >= 6.0, `hfPlosives attenuation too small: ${blastDrop} dB`);
+}
+
+// 2e-2. phlegmClean: suppresses subharmonic diplophonia rattle & inter-harmonic mucus rasp while sparing clean vowels, true harmonics, and unvoiced /s/
+{
+  const tonesDb = (arr, s0, s1, freqs) => {
+    const a = Math.round(s0 * fsHz), b = Math.round(s1 * fsHz), len = Math.max(1, b - a);
+    let pow = 0;
+    for (const freq of freqs) {
+      let re = 0, im = 0, wSum = 0;
+      for (let i = 0; i < len; i++) {
+        const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / Math.max(1, len - 1));
+        const x = arr[a + i] * w, ang = 2 * Math.PI * freq * ((a + i) / fsHz);
+        re += x * Math.cos(ang); im -= x * Math.sin(ang); wSum += w;
+      }
+      const mag = 2 * Math.hypot(re, im) / Math.max(1e-8, wSum);
+      pow += 0.5 * mag * mag;
+    }
+    return 10 * Math.log10(Math.max(1e-16, pow));
+  };
+
+  // 1) Clean 220 Hz voiced vowel (harmonics 1..8)
+  const cleanHarmonics = [1, 2, 3, 4, 5, 6, 7, 8].map((m) => m * 220);
+  const cleanSig = makeSignal(1.2, (t) => {
+    let x = 0;
+    for (let m = 1; m <= 8; m++) x += (0.14 / m) * Math.sin(2 * Math.PI * (220 * m) * t);
+    return x;
+  });
+  const cleanOut = repair.repairChannels([cleanSig], fsHz, { rescue: { phlegmClean: true } }).channels[0];
+  const cleanDelta = Math.abs(rmsDb(cleanOut, 0.25, 0.95) - rmsDb(cleanSig, 0.25, 0.95));
+  assert.ok(cleanDelta < 0.35, `phlegmClean altered clean voiced vowel by ${cleanDelta} dB`);
+
+  // 2) Exact period-doubled diplophonia rattle (0-1.15s clean 220 Hz phrase -> 1.15-1.85s 220 Hz + strong 110 / 330 / 550 Hz rattle)
+  const subSig = makeSignal(1.85, (t) => {
+    let x = 0;
+    for (let m = 1; m <= 5; m++) x += (0.12 / m) * Math.sin(2 * Math.PI * (220 * m) * t);
+    if (t >= 1.15) {
+      x += 0.095 * Math.sin(2 * Math.PI * 110 * t)
+        + 0.065 * Math.sin(2 * Math.PI * 330 * t)
+        + 0.05 * Math.sin(2 * Math.PI * 550 * t);
+    }
+    return x;
+  });
+  const subOut = repair.repairChannels([subSig], fsHz, { rescue: { phlegmClean: true } }).channels[0];
+  const subCleanDelta = Math.abs(rmsDb(subOut, 0.2, 0.9) - rmsDb(subSig, 0.2, 0.9));
+  const subDrop = tonesDb(subSig, 1.3, 1.75, [110, 330, 550]) - tonesDb(subOut, 1.3, 1.75, [110, 330, 550]);
+  const subHarmLoss = tonesDb(subSig, 1.3, 1.75, [220, 440, 660]) - tonesDb(subOut, 1.3, 1.75, [220, 440, 660]);
+  assert.ok(subCleanDelta < 0.35, `phlegmClean altered clean phrase before rattle by ${subCleanDelta} dB`);
+  assert.ok(subDrop >= 6.0, `phlegmClean subharmonic rattle drop too small: ${subDrop} dB`);
+  assert.ok(Math.abs(subHarmLoss) < 1.0, `phlegmClean harmed true 220 Hz harmonics: ${subHarmLoss} dB`);
+
+  // 2b) Inharmonic throat flutter (107 / 324 / 542 Hz on 220 Hz vowel)
+  const realSig = makeSignal(1.8, (t) => {
+    let x = 0;
+    for (let m = 1; m <= 6; m++) x += (0.14 / m) * Math.sin(2 * Math.PI * (220 * m) * t);
+    if (t >= 0.8) {
+      x += 0.065 * Math.sin(2 * Math.PI * 107 * t)
+        + 0.055 * Math.sin(2 * Math.PI * 324 * t)
+        + 0.045 * Math.sin(2 * Math.PI * 542 * t);
+    }
+    return x;
+  });
+  const realOut = repair.repairChannels([realSig], fsHz, { rescue: { phlegmClean: true } }).channels[0];
+  const realDrop = tonesDb(realSig, 0.95, 1.55, [107, 324, 542]) - tonesDb(realOut, 0.95, 1.55, [107, 324, 542]);
+  const realHarmLoss = tonesDb(realSig, 0.95, 1.55, [220, 440, 660]) - tonesDb(realOut, 0.95, 1.55, [220, 440, 660]);
+  assert.ok(realDrop >= 6.0, `phlegmClean inharmonic rattle drop too small: ${realDrop} dB`);
+  assert.ok(Math.abs(realHarmLoss) < 1.0, `phlegmClean harmed 220 Hz harmonics on flutter: ${realHarmLoss} dB`);
+
+  // 3) Mid-high inter-harmonic mucus rasp (240 Hz vowel + inter-harmonic tones)
+  const raspFreqs = [1560, 2040, 2520, 3000, 3480, 3960];
+  const true240Harm = [240, 480, 720, 1440, 1920, 2400];
+  const raspSig = makeSignal(1.2, (t) => {
+    let x = 0;
+    for (const f of true240Harm) x += (f < 1000 ? 0.08 : 0.04) * Math.sin(2 * Math.PI * f * t);
+    for (let j = 0; j < raspFreqs.length; j++) x += 0.032 * Math.sin(2 * Math.PI * raspFreqs[j] * t + j * 0.7);
+    return x;
+  });
+  const raspOut = repair.repairChannels([raspSig], fsHz, { rescue: { phlegmClean: true } }).channels[0];
+  const raspDrop = tonesDb(raspSig, 0.3, 0.9, raspFreqs) - tonesDb(raspOut, 0.3, 0.9, raspFreqs);
+  const raspHarmLoss = tonesDb(raspSig, 0.3, 0.9, true240Harm) - tonesDb(raspOut, 0.3, 0.9, true240Harm);
+  assert.ok(raspDrop >= 3.5, `phlegmClean sparse inter-harmonic rasp drop too small: ${raspDrop} dB`);
+  assert.ok(Math.abs(raspHarmLoss) < 1.0, `phlegmClean harmed true 240 Hz harmonics: ${raspHarmLoss} dB`);
+
+  const denseRaspFreqs = Array.from({ length: 12 }, (_, idx) => (idx + 5 + 0.5) * 240);
+  const denseRaspSig = makeSignal(1.2, (t) => {
+    let x = 0;
+    for (const f of true240Harm) x += (f < 1000 ? 0.08 : 0.04) * Math.sin(2 * Math.PI * f * t);
+    for (let j = 0; j < denseRaspFreqs.length; j++) x += 0.032 * Math.sin(2 * Math.PI * denseRaspFreqs[j] * t + j * 0.7);
+    return x;
+  });
+  const denseRaspOut = repair.repairChannels([denseRaspSig], fsHz, { rescue: { phlegmClean: true } }).channels[0];
+  const denseRaspDrop = tonesDb(denseRaspSig, 0.3, 0.9, denseRaspFreqs) - tonesDb(denseRaspOut, 0.3, 0.9, denseRaspFreqs);
+  const denseHarmLoss = tonesDb(denseRaspSig, 0.3, 0.9, true240Harm) - tonesDb(denseRaspOut, 0.3, 0.9, true240Harm);
+  assert.ok(denseRaspDrop >= 6.0, `phlegmClean dense inter-harmonic rasp drop too small: ${denseRaspDrop} dB`);
+  assert.ok(Math.abs(denseHarmLoss) < 1.0, `phlegmClean harmed true 240 Hz harmonics on dense rasp: ${denseHarmLoss} dB`);
+
+  // 4) Unvoiced consonant /s/ (6200-9200 Hz burst) after voiced vowel
+  const sFreqs = [6200, 6850, 7500, 8250, 9100];
+  const consSig = makeSignal(1.6, (t) => {
+    if (t < 0.8) return synthVoice(t, 260, 0.1);
+    let x = 0;
+    for (let j = 0; j < sFreqs.length; j++) x += 0.05 * Math.sin(2 * Math.PI * sFreqs[j] * t + j * 0.9);
+    return x;
+  });
+  const consOut = repair.repairChannels([consSig], fsHz, { rescue: { phlegmClean: true } }).channels[0];
+  const consDelta = Math.abs(rmsDb(consOut, 0.95, 1.4) - rmsDb(consSig, 0.95, 1.4));
+  assert.ok(consDelta < 0.5, `phlegmClean dulled unvoiced /s/ consonant by ${consDelta} dB`);
 }
 
 // 2f. pitchDrift & upgraded note-centered pitchCorrection
@@ -1244,6 +1358,39 @@ const fxDiff = audition.settingDifferences(
 assert.ok(fxDiff.some((d) => d.label === '人聲特殊效果' && d.a === '關閉（原聲）' && d.b.includes('機器人')));
 assert.ok(fxDiff.some((d) => d.label === '特殊效果強度' && d.a === '0%' && d.b === '65%'));
 assert.ok(fxDiff.some((d) => d.label.includes('特殊效果') && d.b === '迷幻太空'));
+
+// 6. Recording lineage grouping (source take + derived post-processed versions) & i18n
+const store = await import(pathToFileURL(path.join(singDir, 'recording-store.mjs')).href);
+{
+  const t1 = { id: 't1' };
+  const t2 = { id: 't2' };
+  const r1 = { id: 'r1', parentId: 't1' };
+  const r1b = { id: 'r1b', parentId: 'r1' };
+  const r2 = { id: 'r2', parentId: 't2' };
+  const byId = new Map([t1, t2, r1, r1b, r2].map((x) => [x.id, x]));
+  assert.equal(store.recordingLineageRoot(t1, byId), 't1');
+  assert.equal(store.recordingLineageRoot(r1, byId), 't1');
+  assert.equal(store.recordingLineageRoot(r1b, byId), 't1');
+  assert.equal(store.recordingLineageRoot(t2, byId), 't2');
+  assert.equal(store.recordingLineageRoot(r2, byId), 't2');
+
+  // Deleted original t1: surviving r1, r1b, and explicit rootId child still share root t1
+  const orphanExplicit = { id: 'r1c', parentId: 'missing_mid', rootId: 't1' };
+  const withoutT1 = new Map([r1, r1b, orphanExplicit].map((x) => [x.id, x]));
+  assert.equal(store.recordingLineageRoot(r1, withoutT1), 't1');
+  assert.equal(store.recordingLineageRoot(r1b, withoutT1), 't1');
+  assert.equal(store.recordingLineageRoot(orphanExplicit, withoutT1), 't1');
+
+  // Cycle safety
+  const cycA = { id: 'ca', parentId: 'cb' };
+  const cycB = { id: 'cb', parentId: 'ca' };
+  const cycMap = new Map([cycA, cycB].map((x) => [x.id, x]));
+  assert.ok(['ca', 'cb'].includes(store.recordingLineageRoot(cycA, cycMap)));
+
+  for (const key of ['目前選中', '同源原始錄音', '同源後製']) {
+    assert.ok(typeof i18n.messages[key] === 'string' && i18n.messages[key].length > 0, `Missing lineage i18n: ${key}`);
+  }
+}
 """
     )
 

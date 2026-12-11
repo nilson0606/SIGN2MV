@@ -176,6 +176,7 @@ const DIFF_FIELDS=[
     ['muddyBoxy','鼻音／胸悶混濁自動消悶'],
     ['plosives','低頻噴麥／噗噗聲自動消除'],
     ['hfPlosives','高頻噴麥／氣爆聲自動消除'],
+    ['phlegmClean','卡痰／喉嚨呼嚕聲自動淨化'],
     ['pitchDrift','走音／偏音自動微調修正'],
   ].map(([k,label])=>({
     key:`rescue.${k}`,label,

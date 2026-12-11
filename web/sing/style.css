@@ -590,3 +590,13 @@ footer{border-color:var(--studio-edge)}
 
 /* [SIGN2MV] keep-timbre only applies to a key version: dimmed at the original key */
 .check-option.key-formant:has(input:disabled){opacity:.45}
+
+/* Highlight currently selected recording and all versions sharing its original vocal lineage */
+#post-recording option.lineage-match,#score-recording option.lineage-match{background:#4b3b12;color:#ffea9f;font-weight:700}
+#post-recording option.lineage-current,#score-recording option.lineage-current{background:#665018;color:#fff4c2;font-weight:800}
+.recording-title-row{grid-column:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.recording-title-row>strong{min-width:0;overflow-wrap:anywhere}
+#recording-list li.recording-lineage-match{background:linear-gradient(120deg,rgba(255,214,102,.18),rgba(255,214,102,.06));border-color:#ffd666;border-left:4px solid #ffd666;box-shadow:0 0 0 1px rgba(255,214,102,.32),0 0 16px rgba(255,214,102,.14)}
+#recording-list li.recording-lineage-current{background:linear-gradient(120deg,rgba(255,214,102,.26),rgba(255,214,102,.10));box-shadow:0 0 0 1px rgba(255,214,102,.55),0 0 20px rgba(255,214,102,.22)}
+#recording-list li.recording-lineage-match .recording-title-row>strong{color:#ffea9f}
+.lineage-badge{flex:0 0 auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,214,102,.24);border:1px solid #ffd666;color:#fff2bd}

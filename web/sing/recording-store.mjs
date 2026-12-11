@@ -2,6 +2,20 @@
 import {pcmHeader} from './recording-pcm.mjs';
 export const isPostRecording=row=>!row.segmentTake&&!row.postPending;
 export const recordingLock=id=>'sign2mv-recording:'+id;
+export function recordingLineageRoot(row, byId) {
+  if (!row?.id) return '';
+  if (row.rootId) return row.rootId;
+  let cur = row;
+  const seen = new Set([cur.id]);
+  while (cur.parentId && !seen.has(cur.parentId)) {
+    const parent = byId?.get?.(cur.parentId);
+    if (!parent) return cur.parentId;
+    if (parent.rootId) return parent.rootId;
+    seen.add(parent.id);
+    cur = parent;
+  }
+  return cur.id;
+}
 export class BrowserRecordingStore {
   constructor() { this.db = null; }
   async open() {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sing page, post-production (`web/sing/recording-store.mjs`, `web/sing/recording-post.mjs`, `web/sing/recording.mjs`, `web/sing/style.css`, `web/sing/i18n-catalog.mjs`): highlight the currently selected recording and all versions sharing its original clean vocal lineage (`recordingLineageRoot()` + `rootId` persistence on remixes) with a unified golden highlight and status badge across the recording selectors and saved takes list (`tests/test_sing_presets.py`).
+- Sing page, post-production (`web/sing/recording-repair.mjs`, `web/sing/index.html`, `web/sing/recording-audition.mjs`, `web/sing/recording-post.mjs`, `web/sing/i18n-catalog.mjs`): add an adaptive **Auto Phlegm / Throat-Rattle Cleanup** (`phlegmClean` / 「卡痰／喉嚨呼嚕聲自動淨化」) toggle in `🩺 常見瑕疵自動補救` that detects glottal subharmonic rattle (`0.5×` pitch / half-integer diplophonia) and 1.1–5.6 kHz inter-harmonic mucus rasp on voiced vowels, suppressing subharmonics and inter-harmonic valleys with period-doubling octave protection while sparing clean notes, vibrato, and unvoiced consonants (`tests/test_sing_presets.py`).
 - Sing page, segments: boundaries on the timeline can no longer be dragged or moved with the arrow keys; a small
   slip of the mouse (or an arrow key after a click) moved them. Clicking a boundary still selects it, and its time
   is changed under **Edit boundaries / Segment names** (time field, Earlier / Later). `tests/test_sing_segment_ui.py`.
