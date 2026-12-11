@@ -130,13 +130,13 @@
           <div class="button-row"><button id="segment-merge-all" type="button" class="secondary">合併為一段</button></div>
           <p class="help">復原保留最近 40 次調整；沒有更早紀錄時，繼續按會從最後一道分界往前移除，直到剩一整段。原始錄音保留；合併不同演唱版本後需重新挑選。</p>
           <label for="segment-seek">歌曲位置 <output id="segment-position">00:00.000</output></label><input id="segment-seek" type="range" min="0" max="1" step="0.01" value="0">
-          <div id="segment-timeline" class="segment-timeline" aria-label="歌曲段落與可拖曳分界"></div>
+          <div id="segment-timeline" class="segment-timeline" aria-label="歌曲段落與分界"></div>
           <label for="segment-part">要錄製或補唱的段落</label><select id="segment-part"></select>
           <details id="segment-boundary-panel"><summary>調整分界時間／段落名稱</summary>
           <div class="segment-fields"><label>段落名稱<input id="segment-name" maxlength="80" type="text"></label><label>分界微調<select id="segment-boundary"></select></label></div>
           <div class="segment-fields"><label>分界時間（mm:ss.sss）<input id="segment-boundary-time" type="text" inputmode="decimal" value="00:00.000"></label><label>調整步距<select id="segment-step"><option value="0.1">0.1 秒</option><option value="1">1 秒</option></select></label></div>
           <div class="button-row"><button id="segment-earlier" type="button" class="secondary">提前</button><button id="segment-later" type="button" class="secondary">延後</button><button id="segment-boundary-play" type="button" class="secondary">試聽分界 ±3 秒</button><button id="segment-merge" type="button" class="secondary">移除分界</button></div>
-          <p class="help">拖曳時間軸的分界線或輸入精確時間；相鄰兩段會一起更新。更改分界不會裁掉原始錄音。</p>
+          <p class="help">點時間軸上的分界線選取，再輸入精確時間或按提前／延後；相鄰兩段會一起更新。更改分界不會裁掉原始錄音。</p>
           </details>
           <details id="segment-record-settings"><summary>起唱與尾音設定 · 預設提前 5 秒／尾音 2 秒</summary>
           <div class="segment-fields"><label>提前播放（秒，0～60）<input id="segment-preroll" type="number" min="0" max="60" step="1" value="5" required></label><label>尾音餘量<select id="segment-tail"><option value="1">1 秒</option><option value="2" selected>2 秒</option><option value="3">3 秒</option></select></label></div>

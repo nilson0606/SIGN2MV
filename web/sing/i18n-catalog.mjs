@@ -271,6 +271,7 @@ export const messages = {
   "試聽分界 ±3 秒": "Preview ±3 seconds around boundary",
   "移除分界": "Remove boundary",
   "拖曳時間軸的分界線或輸入精確時間；相鄰兩段會一起更新。更改分界不會裁掉原始錄音。": "Drag a boundary or enter an exact time. Both neighboring segments update; original recordings are preserved.",
+  "點時間軸上的分界線選取，再輸入精確時間或按提前／延後；相鄰兩段會一起更新。更改分界不會裁掉原始錄音。": "Click a boundary on the timeline to select it, then type an exact time or press Earlier / Later. Both neighboring segments update; original recordings are preserved.",
   "起唱與尾音設定 · 預設提前 5 秒／尾音 2 秒": "Start and tail · Default pre-roll 5 seconds / tail 2 seconds",
   "提前播放（秒，0～60）": "Pre-roll (seconds, 0–60)",
   "尾音餘量": "Tail allowance",
@@ -692,6 +693,7 @@ export const messages = {
   "演唱控制與分數": "Singing controls and score",
   "待確認整首錄音試聽": "Pending whole-song preview",
   "歌曲段落與可拖曳分界": "Song segments and draggable boundaries",
+  "歌曲段落與分界": "Song segments and boundaries",
   "本段錄音試聽": "Segment recording preview",
   "麥克風音量": "Microphone level",
   "最近八秒的麥克風音高曲線": "Microphone pitch curve over the last eight seconds",
@@ -3505,6 +3507,14 @@ export const templates = [
     "Vocal correction {0} ms (including pre-roll and tail)",
     [
       0
+    ]
+  ],
+  [
+    "分界 {0}，{1}",
+    "Boundary {0}, {1}",
+    [
+      0,
+      1
     ]
   ],
   [

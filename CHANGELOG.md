@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sing page, segments: boundaries on the timeline can no longer be dragged; a small slip of the mouse moved them.
+  Clicking a boundary still selects it, and its time is changed under **Edit boundaries / Segment names** (time
+  field, Earlier / Later). `tests/test_sing_segment_ui.py`.
 - Sing page, post-production: ten more **✨ one-click studio presets** (20 in all), by genre and venue: Acoustic Folk,
   Smooth R&B, Rock Power, Jazz Lounge, K-Pop Shine, Late-Night Love Song, Classic Oldies, Live Concert, Hymn Choir,
   Dream Pop (`studioMasterPresets` in `recording-scenes.mjs`; the existing slider round-trip and uniqueness tests
