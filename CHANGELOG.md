@@ -2,8 +2,19 @@
 
 ## Unreleased
 
-- Sing page, post-production (`web/sing/recording-store.mjs`, `web/sing/recording-post.mjs`, `web/sing/recording.mjs`, `web/sing/style.css`, `web/sing/i18n-catalog.mjs`): highlight the currently selected recording and all versions sharing its original clean vocal lineage (`recordingLineageRoot()` + `rootId` persistence on remixes) with a unified golden highlight and status badge across the recording selectors and saved takes list (`tests/test_sing_presets.py`).
-- Sing page, post-production (`web/sing/recording-repair.mjs`, `web/sing/index.html`, `web/sing/recording-audition.mjs`, `web/sing/recording-post.mjs`, `web/sing/i18n-catalog.mjs`): add an adaptive **Auto Phlegm / Throat-Rattle Cleanup** (`phlegmClean` / 「卡痰／喉嚨呼嚕聲自動淨化」) toggle in `🩺 常見瑕疵自動補救` that detects glottal subharmonic rattle (`0.5×` pitch / half-integer diplophonia) and 1.1–5.6 kHz inter-harmonic mucus rasp on voiced vowels, suppressing subharmonics and inter-harmonic valleys with period-doubling octave protection while sparing clean notes, vibrato, and unvoiced consonants (`tests/test_sing_presets.py`).
+## v1.1.0 (2026-12-11)
+
+### Added / Changed
+- Sing page, post-production (`web/sing/recording-store.mjs`, `web/sing/recording-post.mjs`, `web/sing/recording.mjs`,
+  `web/sing/style.css`, `web/sing/i18n-catalog.mjs`): highlight the currently selected recording and all versions
+  sharing its original clean vocal lineage (`recordingLineageRoot()` + `rootId` persistence on remixes) with a unified
+  golden highlight and status badge across the recording selectors and saved takes list (`tests/test_sing_presets.py`).
+- Sing page, post-production (`web/sing/recording-repair.mjs`, `web/sing/index.html`, `web/sing/recording-audition.mjs`,
+  `web/sing/recording-post.mjs`, `web/sing/i18n-catalog.mjs`): add an adaptive **Auto Phlegm / Throat-Rattle Cleanup**
+  (`phlegmClean` / 「卡痰／喉嚨呼嚕聲自動淨化」) toggle in `🩺 常見瑕疵自動補救` that detects glottal subharmonic rattle (`0.5×` pitch /
+  half-integer diplophonia) and 1.1–5.6 kHz inter-harmonic mucus rasp on voiced vowels, suppressing subharmonics and
+  inter-harmonic valleys with period-doubling octave protection while sparing clean notes, vibrato, and unvoiced
+  consonants (`tests/test_sing_presets.py`).
 - Sing page, segments: boundaries on the timeline can no longer be dragged or moved with the arrow keys; a small
   slip of the mouse (or an arrow key after a click) moved them. Clicking a boundary still selects it, and its time
   is changed under **Edit boundaries / Segment names** (time field, Earlier / Later). `tests/test_sing_segment_ui.py`.
@@ -18,29 +29,6 @@
   no compressor, the dry voice is never delayed, rooms and echoes are DelayNode feedback loops with Butterworth
   filters (Web Audio reads a low/high-pass Q in dB, so 0 dB already peaks and long loops grew instead of fading).
   `tests/test_sing_presets.py`: counts, i18n, graph invariants for all 30, the squelch's timing.
-### Fixed
-- Sing page, manual pitch correction (`web/sing/recording-repair.mjs`): replace the causal double-EMA (`220 ms` +
-  `speedMs`) tracker in `correctionCurve()` / `correctPitch()` with zero-lag note-centered median evaluation and
-  zero-phase forward-backward smoothing, and pass a continuous voiced `activeMask` to `applyPitchCurve()` to
-  eliminate ~340 ms overshoot into adjacent notes and zero-crossing dropouts (`tests/test_sing_presets.py`).
-- Sing page, Auto-Tune special FX (`web/sing/recording-repair.mjs`, `web/sing/recording-repair-client.mjs`,
-  `web/sing/recording-special-fx.mjs`): fix choppy phase-cancellation dropouts and mid-word vibrato chatter by
-  tracking a smoothed pitch center (`base`) with `0.68`-semitone hysteresis, 60 ms min-hold, and reference-melody
-  tie-breaking so vibrato never flips adjacent notes while still snapping output flat; bridging 1–4 frame vocal-scoop
-  gaps; replacing single-peak pitch-mark picking with a phase-locked cycle-correlation tracker (`900 Hz` guide);
-  keeping TD-PSOLA active across the continuous voiced phrase mask (`activeMask`); scaling retune speed/pull smoothly
-  (17–55 ms); and removing uncompensated 6 ms lookahead `DynamicsCompressorNode` stages from `autotune` and
-  `telephone` (`tests/test_sing_presets.py`).
-- Sing page, segment recording UI (`web/sing/recording-segment-ui.mjs`, `web/sing/style.css`,
-  `web/sing/i18n-catalog.mjs`): synchronize selected segment (`#segment-part` / `.segment-block` / persisted
-  selection) and fine-tune boundary (`#segment-boundary` / `#segment-boundary-time` / `.segment-marker`)
-  bidirectionally so switching segments updates the boundary selector and switching boundaries jumps to the
-  corresponding segment; highlight the active `.segment-marker.selected` on the timeline; cache
-  `#segment-boundary` `<option>` nodes to avoid resetting an open native dropdown during renders; and show
-  adjacent segment numbers (`6（第 6／7 段）｜mm:ss.sss`, English template `6 (Seg 6/7) | mm:ss.sss`), verified by
-  `tests/test_sing_segment_ui.py`.
-
-### Added / Changed
 - Sing page, 7th auto-rescue toggle (`web/sing/recording-repair.mjs`, `web/sing/recording-repair-client.mjs`,
   `web/sing/index.html`, `web/sing/recording-post.mjs`, `web/sing/recording-audition.mjs`, `web/sing/i18n-catalog.mjs`,
   `web/sing/manual*.html`, `web/manual/manual.*.html`): add **走音／偏音自動微調修正** (`pitchDrift`,
@@ -84,9 +72,9 @@
   variety, style-matched benches & ambient edge enrichment, and upgraded `still`, `over`, `mirror` (true rippled
   water reflection), `window`, `photo`, `globe`, `split`, and `memory` frames (`tests/test_mv_cards.py`).
 - Sing page, offline post-production bus: sum vocals and backing linearly in 32-bit float (`offline: true` in
-  `createRecordingMix` and `fixedRecordingMix`), removing the shared `-2 dBFS / 20:1` compressor from offline
-  renders so loud vocal peaks no longer pump the backing track; `normalizeAudioBuffer()` now handles up to
-  `24 dB` attenuation and `softLimitAudioBuffer()` transparently protects unnormalized renders (`tests/test_sing_presets.py`).
+  `createRecordingMix` and `fixedRecordingMix`), removing the shared `-2 dBFS / 20:1` compressor from offline renders so
+  loud vocal peaks no longer pump the backing track; `normalizeAudioBuffer()` now handles up to `24 dB` attenuation and
+  `softLimitAudioBuffer()` transparently protects unnormalized renders (`tests/test_sing_presets.py`).
 - Sing page, post-production presets & ducking: disable automatic backing ducking (`ducking: 0`) across all
   `studioMasterPresets` so backing levels stay steady by default, and upgrade the manual `#post-ducking`
   envelope (`nextDuckingState()` in `recording-process.mjs`) to a vocal-loudness-proportional,
@@ -111,9 +99,9 @@
 - Sing page, post-production: add independent 6th auto-rescue toggle **高頻噴麥／氣爆聲自動消除** (`hfPlosives`
   in `recording-repair.mjs`, `#post-rescue-hf-plosives`) targeting unvoiced 2.5–12 kHz air-blast bursts with fast
   3 ms attack while sparing sung vowels; tested in `tests/test_sing_presets.py`.
-- Sing page, post-production: raise singer and backing/harmony volume sliders (`#post-voice-level`, `#post-backing-level`)
-  and local vocal volume regions from `200%` to `300%` (`recordingVolume()`, `vocalEffects()`); live-capture balance
-  remains `0–200%` and existing peak protection keeps mixes below clipping.
+- Sing page, post-production: raise singer and backing/harmony volume sliders (`#post-voice-level`,
+  `#post-backing-level`) and local vocal volume regions from `200%` to `300%` (`recordingVolume()`, `vocalEffects()`);
+  live-capture balance remains `0–200%` and existing peak protection keeps mixes below clipping.
 - MV picture cards: a new style, **極簡_claude・SVG** (Simple (Claude · SVG)). The same cards as 極簡_claude (the
   same places, people, plan and song look), painted as vector shapes and drawn by resvg-py (already installed for
   the 極簡_SVG styles): smooth gradients for sky, ground and water, soft shading on outlined shapes and round
@@ -129,9 +117,6 @@
 - Colour picker (`web/js/color-pick.js`) instead of the browser's: 16 common colours, a hue strip, a light strip and
   the colour code. The browser's picker kept white white however its hue strip was dragged (white has no
   saturation), so the white subtitle colour could not be changed; here the hue strip always gives that hue.
-
-## v1.1.0 (2026-12-07)
-
 - Sing page, post-production: fix A/B clip audition "Approximate loudness matching" (audition preview only; saved
   renders unchanged) to pre-render the paired slot on first playback and align using ITU-R BS.1770 K-weighted
   gated loudness (`tests/test_sing_presets.py`).
@@ -142,6 +127,28 @@
   `tests/test_sing_presets.py`.
 - Tests: `tests/test_sing_presets.py` (run with Node) checks the sing page modules' syntax, that every studio preset
   and space scene round-trips through the page's sliders and stays selected, and the vocal DSP graphs.
+
+### Fixed
+- Sing page, manual pitch correction (`web/sing/recording-repair.mjs`): replace the causal double-EMA (`220 ms` +
+  `speedMs`) tracker in `correctionCurve()` / `correctPitch()` with zero-lag note-centered median evaluation and
+  zero-phase forward-backward smoothing, and pass a continuous voiced `activeMask` to `applyPitchCurve()` to
+  eliminate ~340 ms overshoot into adjacent notes and zero-crossing dropouts (`tests/test_sing_presets.py`).
+- Sing page, Auto-Tune special FX (`web/sing/recording-repair.mjs`, `web/sing/recording-repair-client.mjs`,
+  `web/sing/recording-special-fx.mjs`): fix choppy phase-cancellation dropouts and mid-word vibrato chatter by
+  tracking a smoothed pitch center (`base`) with `0.68`-semitone hysteresis, 60 ms min-hold, and reference-melody
+  tie-breaking so vibrato never flips adjacent notes while still snapping output flat; bridging 1–4 frame vocal-scoop
+  gaps; replacing single-peak pitch-mark picking with a phase-locked cycle-correlation tracker (`900 Hz` guide);
+  keeping TD-PSOLA active across the continuous voiced phrase mask (`activeMask`); scaling retune speed/pull smoothly
+  (17–55 ms); and removing uncompensated 6 ms lookahead `DynamicsCompressorNode` stages from `autotune` and
+  `telephone` (`tests/test_sing_presets.py`).
+- Sing page, segment recording UI (`web/sing/recording-segment-ui.mjs`, `web/sing/style.css`,
+  `web/sing/i18n-catalog.mjs`): synchronize selected segment (`#segment-part` / `.segment-block` / persisted
+  selection) and fine-tune boundary (`#segment-boundary` / `#segment-boundary-time` / `.segment-marker`)
+  bidirectionally so switching segments updates the boundary selector and switching boundaries jumps to the
+  corresponding segment; highlight the active `.segment-marker.selected` on the timeline; cache
+  `#segment-boundary` `<option>` nodes to avoid resetting an open native dropdown during renders; and show
+  adjacent segment numbers (`6（第 6／7 段）｜mm:ss.sss`, English template `6 (Seg 6/7) | mm:ss.sss`), verified by
+  `tests/test_sing_segment_ui.py`.
 
 ## v1.0.1 (2026-12-06)
 
