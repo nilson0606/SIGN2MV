@@ -92,6 +92,34 @@ def align(lines: list[str], segments: list[Any]) -> list[dict]:
     return align_report(lines, segments)["lines"]
 
 
+EDGE_PUNCT = " \t，。、,.!?！？；;:：…~～"
+
+
+def heard_lines(segments: list[Any]) -> list[str]:
+    """「自動聽寫歌詞」: what Whisper heard, one segment a line, as a draft of the lyrics for the user to correct.
+    Chinese is put into Traditional (app/s2t.py: Whisper mixes the scripts); a song with kana is left as heard."""
+    from . import s2t
+    heard = []
+    for s in segments:
+        if isinstance(s, dict):
+            st, raw = s.get("start", 0), s.get("text", "")
+        elif isinstance(s, (list, tuple)) and len(s) >= 3:
+            st, raw = s[0], s[2]
+        else:
+            continue
+        text = re.sub(r"\s+", " ", str(raw or "")).strip(EDGE_PUNCT)
+        if text:
+            try:
+                heard.append((float(st), text))
+            except (TypeError, ValueError):
+                heard.append((0.0, text))
+    heard.sort(key=lambda x: x[0])
+    lines = [x[1] for x in heard][:MAX_LINES]
+    if any(0x3040 <= ord(ch) <= 0x30FF for ln in lines for ch in ln):
+        return lines
+    return [s2t.to_traditional(ln) for ln in lines]
+
+
 def spread(lines: list[str], total: float) -> list[dict]:
     """Old fallback: evenly from 12 s to 10 s before the end, at most 5 s a line."""
     if not lines:

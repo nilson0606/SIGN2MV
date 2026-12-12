@@ -12,12 +12,13 @@ import { colorPicker, isHex } from './color-pick.js';
 const pref = (k, d) => { try { return localStorage.getItem(`sign2mv.lyricvideo.${k}`) || d; } catch { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(`sign2mv.lyricvideo.${k}`, v); } catch { /* ignore */ } };
 
-// opts.beforeAlign: asked before the lines are timed (see qmv-lyrics.js)
+// opts.beforeAlign(what): asked before Whisper first listens to the song (see qmv-lyrics.js); what = 'dictate'
+// for 「自動聽寫歌詞」, else the timing
 export function lyricVideoBody(song, opts = {}) {
   const sid = song.song_id;
   const s = song.source;
   const now = el('p', { class: 'small' });
-  const editor = lyricsEditor({ title: 'lv.step_lyrics', hint: 'lv.lyrics_hint', beforeAlign: opts.beforeAlign });
+  const editor = lyricsEditor({ title: 'lv.step_lyrics', hint: 'lv.lyrics_hint', beforeAlign: opts.beforeAlign, dictate: true });
   const jb = jobBox();
   const plain = el('input', { type: 'radio', name: `lv-style-${sid}`, value: 'plain' });
   const overlay = el('input', { type: 'radio', name: `lv-style-${sid}`, value: 'overlay' });

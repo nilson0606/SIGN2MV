@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added / Changed
+- Library, lyric picture: **🎧 Transcribe the lyrics** (「自動聽寫歌詞」) for a song without lyrics. What Whisper
+  heard goes into the lyrics box, one line a segment, for the user to correct there before timing the lines; the
+  box is replaced only after asking. It is the same Whisper result as the timing (`whisper.json`, made first when
+  the song has none, after the same question about the audio shift). Whisper writes Mandarin in Simplified,
+  Traditional or both (measured on the 22 songs heard so far: 872 Simplified-only and 755 Traditional-only
+  characters), so the text is put into Traditional the way OpenCC's s2tw does (`app/s2t.py`, OpenCC's own
+  dictionaries in `app/opencc/`); characters already Traditional stay, songs with kana are left as heard.
+  `POST /api/songs/{id}/quickmv/lyrics/heard`, `tests/test_lyric_dictation.py`.
+
 ## v1.1.0 (2026-12-11)
 
 ### Added / Changed

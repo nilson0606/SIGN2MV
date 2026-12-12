@@ -374,9 +374,11 @@ function subtitlePick(song, sourcePlayer) {
     B.built = true;
     B.body.replaceChildren(...lyricVideoBody(song, {
       // timing the lines separates the vocals, and a separated song can no longer be shifted: say so first
-      beforeAlign: async () => {
+      beforeAlign: async (what) => {
         await load();
-        return !stillShiftable() || confirmDialog(t('pick.align_confirm'), t('pick.align_go'));
+        const dictate = what === 'dictate';
+        return !stillShiftable() || confirmDialog(t(dictate ? 'pick.dictate_confirm' : 'pick.align_confirm'),
+          t(dictate ? 'pick.dictate_go' : 'pick.align_go'));
       },
     }));
   }

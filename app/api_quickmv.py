@@ -295,16 +295,7 @@ def router(ctx: Context) -> APIRouter:
         if body.get("even") is True:
             return {"lines": quick_lyrics.spread(plain, total), "mode": "even"}
         wf = whisper_file(sdir)
-        src = song.get("source") or {}
-        layers, tracks = ["?"], {}
-        if src.get("audio"):
-            # use a separation the song already has (any model), else Demucs like the MV workspace
-            layers, tracks = stems_mod.plan(sdir, song, {"model": "demucs"})
-            for m in stems_mod.SEPARATORS:
-                ly, tr = stems_mod.plan(sdir, song, {"model": m})
-                if not ly:
-                    layers, tracks = ly, tr
-                    break
+        layers, tracks = separation(song, sdir)
         if wf.is_file() and body.get("refresh") is not True:
             try:
                 data = json.loads(wf.read_text(encoding="utf-8"))
@@ -336,17 +327,58 @@ def router(ctx: Context) -> APIRouter:
                 return {"lines": rep["lines"], "mode": "whisper", "matched": rep["placed"], "total": len(plain),
                         "unsung": rep["unsung"][:8], "relistened": len(relisten.done(wf))}
             return {"lines": quick_lyrics.spread(plain, total), "mode": "even", "whisper_empty": True}
+        return listen(song_id, song, sdir, layers, tracks, "lyrics timing")
+
+    def separation(song: dict, sdir: Path) -> tuple[list, dict]:
+        """The stem layers still missing and the stem files for Whisper: a separation the song already has
+        (any model), else Demucs like the MV workspace. (["?"], {}) for a song without audio."""
+        layers, tracks = ["?"], {}
+        if (song.get("source") or {}).get("audio"):
+            layers, tracks = stems_mod.plan(sdir, song, {"model": "demucs"})
+            for m in stems_mod.SEPARATORS:
+                ly, tr = stems_mod.plan(sdir, song, {"model": m})
+                if not ly:
+                    layers, tracks = ly, tr
+                    break
+        return layers, tracks
+
+    def listen(song_id: str, song: dict, sdir: Path, layers: list, tracks: dict, what: str):
+        """Whisper on the separated vocals of the original, once per song (whisper.json): {"job"}."""
+        src = song.get("source") or {}
         if not src.get("audio"):
             return err("song_has_no_audio")
+        wf = whisper_file(sdir)
         payload = {"song_dir": str(sdir), "layers": layers, "convert": None, "voice": str(sdir / tracks["voice"]),
                    "vocals": str(sdir / tracks["vocals"]), "used": "vocals", "audio_file": str(sdir / src["audio"]),
                    "w_json": str(wf), "prompt": str(song.get("title") or "")[:220], "lead_requested": False}
         wf.parent.mkdir(parents=True, exist_ok=True)
         relisten.forget(wf)          # what was heard again belongs to the result that is about to be replaced
         job = ctx.submit(kind="quickmv_whisper", lane="gpu", script="mv_whisper.py", input=payload,
-                         title=f"lyrics timing: {song['title']}", song_id=song_id, timeout_s=3600,
+                         title=f"{what}: {song['title']}", song_id=song_id, timeout_s=3600,
                          dedupe="quickmv_whisper")
         return {"job": job}
+
+    @r.post("/api/songs/{song_id}/quickmv/lyrics/heard")
+    async def heard_lyrics(song_id: str):
+        """[2026-12-12] 「自動聽寫歌詞」: what Whisper heard in the song, one line each, in Traditional Chinese, as a
+        draft for the lyrics box (the user corrects it, then times the lines as usual). It is the same Whisper
+        result the timing uses (whisper.json); when the song has none yet, it is made first: {"job"}, post
+        again when the job is done. {"text", "lines": n}; n = 0 when no singing was heard."""
+        try:
+            song, sdir = song_ctx(song_id)
+        except LibraryError as exc:
+            return err(exc.code, exc.status)
+        wf = whisper_file(sdir)
+        if wf.is_file():
+            try:
+                data = json.loads(wf.read_text(encoding="utf-8"))
+                segs = data.get("segments", []) if isinstance(data, dict) else data
+            except (OSError, ValueError):
+                segs = []
+            lines = quick_lyrics.heard_lines(segs if isinstance(segs, list) else [])
+            return {"text": "\n".join(lines), "lines": len(lines)}
+        layers, tracks = separation(song, sdir)
+        return listen(song_id, song, sdir, layers, tracks, "lyrics dictation")
 
     @r.delete("/api/songs/{song_id}/quickmv/{qid}")
     def delete_quick(song_id: str, qid: str):

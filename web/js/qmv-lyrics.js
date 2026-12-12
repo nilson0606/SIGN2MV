@@ -3,6 +3,7 @@
 // A line can be anchored (🔒, as on the MV page): its time is kept when the lines are timed again, the
 // lines between two anchors are matched only to what was heard between them, and a stretch between
 // anchors where lines were not heard at all is listened to again by Whisper (app/relisten.py).
+// keys.dictate (the library's lyric picture): 「🎧 自動聽寫歌詞」 fills the box with what Whisper heard, as a draft.
 import { api } from './api.js';
 import { el, toast } from './ui.js';
 import { t, errorText } from './i18n.js';
@@ -28,6 +29,7 @@ export function lyricsEditor(keys = {}) {
   let fileName = '';
   let lines = [];
   let stopAt = null;
+  let heardReady = false;   // the song's Whisper result is there (dictation needs no separation then)
   const area = el('textarea', { rows: 6, style: 'width:100%' });
   const player = el('audio', { controls: true, preload: 'none', style: 'width:100%' });
   player.addEventListener('timeupdate', () => { if (stopAt != null && player.currentTime >= stopAt) { player.pause(); stopAt = null; } });
@@ -42,6 +44,9 @@ export function lyricsEditor(keys = {}) {
   } });
   const alignBtn = el('button', { class: 'btn small primary', onclick: () => align(false) });
   const evenBtn = el('button', { class: 'btn small', onclick: () => align(true) });
+  // [2026-12-12] a song without lyrics: what Whisper heard goes into the box, one line each, in Traditional Chinese
+  // (the user asked for it to be shown right in the lyrics box, to correct there). The same Whisper result as the timing.
+  const dictateBtn = keys.dictate ? el('button', { class: 'btn small', onclick: () => dictate() }) : null;
   // [2026-11-18] 「重新辨識」: Whisper listens to the whole song again and then, with the lyrics as they are now, to
   // the stretches whose lines are not placed. The user changed the lyrics and wanted a way to make it listen
   // again; 「自動對時間」 keeps what was heard and only listens again where lines are not placed.
@@ -70,7 +75,7 @@ export function lyricsEditor(keys = {}) {
   const foldTitle = el('span', {});
   const box = el('div', { class: 'qmv-lyrics' },
     head, hint,
-    el('div', { class: 'row' }, pasteBtn, alignBtn, evenBtn, forceBtn), area, status, jb.el,
+    el('div', { class: 'row' }, pasteBtn, ...(dictateBtn ? [dictateBtn] : []), alignBtn, evenBtn, forceBtn), area, status, jb.el,
     el('details', { class: 'qmv-adjust' }, el('summary', { style: 'cursor:pointer;margin:6px 0' }, foldTitle), ...adjust));
 
   function texts() {
@@ -82,6 +87,7 @@ export function lyricsEditor(keys = {}) {
     evenBtn.textContent = t('qmvl.even');
     forceBtn.textContent = t('qmvl.force');
     forceBtn.title = t('qmvl.force_tip');
+    if (dictateBtn) { dictateBtn.textContent = t('qmvl.dictate'); dictateBtn.title = t('qmvl.dictate_tip'); }
     addBtn.textContent = t('qmvl.add');
     saveBtn.textContent = t('qmvl.save');
     clearBtn.textContent = t('qmvl.clear');
@@ -157,7 +163,7 @@ export function lyricsEditor(keys = {}) {
     // keys.beforeAlign: a last question before Whisper is asked (it separates the vocals first); LRC lines
     // carry their own times and "even" only spreads the lines, so neither separates anything
     if (!even && !round && keys.beforeAlign && !/^\s*\[\d{1,3}:\d{2}/m.test(area.value) && !(await keys.beforeAlign())) return;
-    alignBtn.disabled = evenBtn.disabled = forceBtn.disabled = true;
+    busyButtons().forEach((b) => { b.disabled = true; });
     try {
       const res = await api.post(`/api/songs/${songId}/quickmv/lyrics/align`,
         { text: area.value, even, lines: lines.map((x) => ({ ...x })), relisten: again, refresh: fresh && !round });
@@ -167,11 +173,12 @@ export function lyricsEditor(keys = {}) {
         if (fin.status !== 'succeeded') {
           if (!res.relisten) { status.textContent = t('qmvl.whisper_failed'); return; }
           toast(t('qmvl.relisten_failed'), true);
-          alignBtn.disabled = evenBtn.disabled = forceBtn.disabled = false;
+          busyButtons().forEach((b) => { b.disabled = false; });
           await align(false, round + 1, false);      // place the lines by what was heard before
           return;
         }
-        alignBtn.disabled = evenBtn.disabled = forceBtn.disabled = false;
+        heardReady = true;
+        busyButtons().forEach((b) => { b.disabled = false; });
         await align(false, round + 1, again);
         return;
       }
@@ -188,7 +195,41 @@ export function lyricsEditor(keys = {}) {
       render();
       await save(false);
     } catch (err) { toast(errorText(err), true); }
-    finally { alignBtn.disabled = evenBtn.disabled = forceBtn.disabled = false; }
+    finally { busyButtons().forEach((b) => { b.disabled = false; }); }
+  }
+
+  const busyButtons = () => [alignBtn, evenBtn, forceBtn, dictateBtn].filter(Boolean);
+
+  // before: the box as it was when the button was pressed (asked again if it was typed in while Whisper listened)
+  async function dictate(round = 0, before = null) {
+    if (!songId) return;
+    if (!round) {
+      if (area.value.trim() && !confirm(t('qmvl.dictate_replace'))) return;
+      // the first listening separates the vocals: the same last question as for the timing
+      if (!heardReady && keys.beforeAlign && !(await keys.beforeAlign('dictate'))) return;
+      before = area.value;
+    }
+    busyButtons().forEach((b) => { b.disabled = true; });
+    try {
+      const res = await api.post(`/api/songs/${songId}/quickmv/lyrics/heard`, {});
+      if (res.job) {
+        if (round) { status.textContent = t('qmvl.dictate_failed'); return; }
+        status.textContent = t('qmvl.whisper_running');
+        const fin = await jb.follow(res.job);
+        if (fin.status !== 'succeeded') { status.textContent = t('qmvl.dictate_failed'); return; }
+        heardReady = true;
+        await dictate(1, before);
+        return;
+      }
+      if (!res.lines) { status.textContent = t('qmvl.dictate_none'); return; }
+      if (area.value !== before && area.value.trim() && !confirm(t('qmvl.dictate_replace'))) { status.textContent = ''; return; }
+      area.value = res.text;
+      status.textContent = t('qmvl.dictate_done', res.lines);
+      area.focus();
+      area.setSelectionRange(0, 0);
+      area.scrollTop = 0;
+    } catch (err) { toast(errorText(err), true); }
+    finally { busyButtons().forEach((b) => { b.disabled = false; }); }
   }
 
   async function save(say) {
@@ -204,7 +245,7 @@ export function lyricsEditor(keys = {}) {
   async function load(sid, src, audioUrl, name = '') {
     fileName = name || fileName;
     if (sid === songId && src === source) return;
-    songId = sid; source = src; lines = []; area.value = ''; status.textContent = '';
+    songId = sid; source = src; lines = []; area.value = ''; status.textContent = ''; heardReady = false;
     player.src = audioUrl || '';
     if (!sid || !src) { render(); return; }
     try {
@@ -216,6 +257,7 @@ export function lyricsEditor(keys = {}) {
       }
       area.value = data.text || '';
       lines = data.lines || [];
+      heardReady = !!data.whisper_ready;
     } catch { /* nothing saved yet */ }
     render();
   }
