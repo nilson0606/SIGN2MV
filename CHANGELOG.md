@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.1.1 (2026-12-13)
+
 ### Added / Changed
 - Library, lyric picture: **🎧 Transcribe the lyrics** (「自動聽寫歌詞」) for a song without lyrics. What Whisper
   heard goes into the lyrics box, one line a segment, for the user to correct there before timing the lines; the
