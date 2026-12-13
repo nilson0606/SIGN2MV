@@ -2483,18 +2483,18 @@
         const seg = tl[anyIdx];
         if (isKeptInstLine(seg) || seg.type === 'interlude' || seg.type === 'solo') { showToast(`${tag} 已經是間奏`); return; }
         const old = String(seg.text || '');
-        if (old.trim() && !old.startsWith('～') && !confirm(`把第 ${anyIdx + 1} 段（${secToMmss(seg.start)} ~ ${secToMmss(seg.end)}）的字\n「${old}」\n改成「～ 間奏 ～」？\n\n時間不變；原本這句歌詞會從時間軸拿掉（要的話之後可以再改回來）。`)) { renderSceneGallery(); return; }
-        seg.text = '～ 間奏 ～'; seg.type = 'interlude';
+        if (old.trim() && !old.startsWith('～') && !confirm(`把第 ${anyIdx + 1} 段（${secToMmss(seg.start)} ~ ${secToMmss(seg.end)}）的字\n「${old}」\n改成「${interludeText()}」？\n\n時間不變；原本這句歌詞會從時間軸拿掉（要的話之後可以再改回來）。`)) { renderSceneGallery(); return; }
+        seg.text = interludeText(); seg.type = 'interlude';
         exportLyricsToBox('scene_tag');
         renderSceneGallery(); renderTimelineTable(); liveLayerKeys = ['', '', ''];
         previewSegmentFrame(anyIdx); scheduleAutoSave(); liveRefreshKaraoke(50);
-        showToast(`✔ ${tag} 當間奏（${secToMmss(seg.start)} ~ ${secToMmss(seg.end)}）：畫面字幕是「～ 間奏 ～」`);
+        showToast(`✔ ${tag} 當間奏（${secToMmss(seg.start)} ~ ${secToMmss(seg.end)}）：畫面字幕是「${seg.text}」`);
         return;
       }
       // 這張照片還沒配到任何一段：在歌詞框依照片順序插入一行
       const box = document.getElementById('inpPasteLyrics');
       const lines = box.value.split(/\r?\n/).filter((x, i, arr) => !(i === arr.length - 1 && x === ''));
-      const line = `[${tag}] ～ 間奏 ～`;
+      const line = `[${tag}] ${interludeText()}`;
       if (lines.some(x => x.replace(/\s+/g, '') === line.replace(/\s+/g, ''))) { showToast(`歌詞框已經有「${line}」`); return; }
       let pos = lines.findIndex(x => { const m = x.match(/\[Scene\s*(\d+)\]/i); return m && parseInt(m[1]) > sid; });
       if (pos < 0) pos = lines.length;
@@ -2610,9 +2610,18 @@
     }
 
     // [Claude 2026-10-27] 歌詞裡寫的「～ 間奏 ～」行（使用者把間奏當場景）：匯出、重新對齊都要保留
+    // English projects (credit_lang en) write "～ Interlude ～"; both are recognised (app/mvstudio/markers.py)
+    const INTERLUDE_WORD_RE = /間奏|间奏|^～\s*interlude\b/i;
+    function interludeText() {
+      return currentProject && currentProject.credit_lang === 'en' ? '～ Interlude ～' : '～ 間奏 ～';
+    }
+    function cardLine(type) {   // the intro / outro line written into the lyrics box
+      const en = currentProject && currentProject.credit_lang === 'en';
+      return type === 'intro' ? (en ? '～ Intro ～' : '～ 前奏 ～') : (en ? '～ Outro ～' : '～ 尾奏 ～');
+    }
     function isKeptInstLine(seg) {
       const t = String(seg.text || '');
-      return ['lyric', 'interlude', 'solo'].includes(seg.type || 'lyric') && !seg.user && t.startsWith('～') && /間奏|间奏/.test(t);
+      return ['lyric', 'interlude', 'solo'].includes(seg.type || 'lyric') && !seg.user && t.startsWith('～') && INTERLUDE_WORD_RE.test(t);
     }
     // 前奏／間奏／尾奏沒加 ～ 的行（不加會被當成一句歌詞）
     const BARE_INST_RE = /^[（(【\[]?\s*(前奏|間奏|间奏|尾奏)\s*\d*\s*[）)】\]]?$/;
@@ -2639,14 +2648,14 @@
             lines.push(`[Scene ${String(seg.scene).padStart(2, '0')}] ${txt}`);
           } else if (seg.type === 'intro' || seg.type === 'outro') {
             // [Claude 2026-10-27] 前奏／尾奏也寫出來（標出用哪張照片），貼回去時程式照這個換照片
-            lines.push(`[Scene ${String(seg.scene).padStart(2, '0')}] ～ ${seg.type === 'intro' ? '前奏' : '尾奏'} ～`);
+            lines.push(`[Scene ${String(seg.scene).padStart(2, '0')}] ${cardLine(seg.type)}`);
           }
         } else {
           if ((seg.type === 'lyric' && !txt.startsWith('～')) || isKeptInstLine(seg)) {
             lines.push(txt);
           } else if (seg.type === 'intro' || seg.type === 'outro') {
             // [Claude 2026-10-27] 純歌詞也寫出前奏／尾奏行：沒寫編號時程式照行數對照片，少了這兩行會差一張
-            lines.push(`～ ${seg.type === 'intro' ? '前奏' : '尾奏'} ～`);
+            lines.push(cardLine(seg.type));
           }
         }
       });

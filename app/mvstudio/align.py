@@ -10,6 +10,8 @@ import os
 import re
 from typing import List, Dict, Any, Optional, Tuple
 
+from . import markers
+
 WHISPER_PIPELINE = "vocals_v1"          # cache version: transcripts made from separated vocals
 
 TRAD_TO_SIMP = {
@@ -199,7 +201,8 @@ def align_lyrics_with_whisper_dp(
     early_lead: float = -0.70,
     tail_ext: float = 2.50,
     title: str = "",
-    max_uploaded_scene: int = 12
+    max_uploaded_scene: int = 12,
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     try:
         res = _align_lyrics_with_whisper_dp_core(
@@ -209,7 +212,8 @@ def align_lyrics_with_whisper_dp(
             early_lead=early_lead,
             tail_ext=tail_ext,
             title=title,
-            max_uploaded_scene=max_uploaded_scene
+            max_uploaded_scene=max_uploaded_scene,
+            lang=lang
         )
         if not res:
             return build_guaranteed_fallback_timeline(
@@ -217,7 +221,8 @@ def align_lyrics_with_whisper_dp(
                 total_dur=total_dur,
                 early_lead=early_lead,
                 title=title,
-                target_scene_count=max(max_uploaded_scene, len(line_pairs) or 12)
+                target_scene_count=max(max_uploaded_scene, len(line_pairs) or 12),
+                lang=lang
             )
         return res
     except Exception:
@@ -226,7 +231,8 @@ def align_lyrics_with_whisper_dp(
             total_dur=total_dur,
             early_lead=early_lead,
             title=title,
-            target_scene_count=max(max_uploaded_scene, len(line_pairs) or 12)
+            target_scene_count=max(max_uploaded_scene, len(line_pairs) or 12),
+            lang=lang
         )
 
 
@@ -441,7 +447,8 @@ def align_timeline_with_anchors_and_whisper(
     tail_ext: float = 2.50,
     title: str = "",
     target_scene_count: int = 12,
-    interlude_anchors: Optional[List[Dict[str, Any]]] = None
+    interlude_anchors: Optional[List[Dict[str, Any]]] = None,
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     [Claude 2026-10-26] interlude_anchors：使用者設的間奏（含 after_line＝前面有幾句歌詞），
@@ -489,7 +496,7 @@ def align_timeline_with_anchors_and_whisper(
             "scene": int(intro_anchor.get("scene", 1)),
             "start": round(float(intro_anchor["start"]), 2),
             "end": round(float(intro_anchor["end"]), 2),
-            "text": intro_anchor.get("text") or f"～ 前奏 · {title} ～",
+            "text": intro_anchor.get("text") or markers.intro_text(title, lang),
             "type": "intro",
             "note": intro_anchor.get("note") or "開場榮譽名牌卡",
             "locked": True
@@ -500,7 +507,7 @@ def align_timeline_with_anchors_and_whisper(
             "scene": line_pairs[0][0] if line_pairs else 1,
             "start": 0.00,
             "end": None,
-            "text": f"～ 前奏 · {title} ～",
+            "text": markers.intro_text(title, lang),
             "type": "intro",
             "note": "開場榮譽名牌卡",
             "locked": False
@@ -522,7 +529,7 @@ def align_timeline_with_anchors_and_whisper(
     # 鎖定段的類型比對也把「～ 間奏 ～」文字的舊歌詞段當成 interlude（舊專案相容）
     def _line_type(txt: str) -> str:
         t = str(txt or "")
-        return "interlude" if t.startswith("～") and ("間奏" in t or "间奏" in t) else "lyric"
+        return "interlude" if t.startswith("～") and markers.has_word(t, "interlude") else "lyric"
 
     def _anchor_type(a: Dict[str, Any]) -> str:
         if a.get("type") in ("interlude", "solo"):
@@ -587,7 +594,7 @@ def align_timeline_with_anchors_and_whisper(
             "scene": int(outro_anchor.get("scene", line_pairs[-1][0])),
             "start": round(float(outro_anchor["start"]), 2),
             "end": round(float(outro_anchor["end"]), 2),
-            "text": outro_anchor.get("text") or f"～ 尾奏 · {title} 感謝聆聽 ～",
+            "text": outro_anchor.get("text") or markers.outro_text(title, lang),
             "type": "outro",
             "note": outro_anchor.get("note") or "片尾名牌卡",
             "locked": True
@@ -598,7 +605,7 @@ def align_timeline_with_anchors_and_whisper(
             "scene": line_pairs[-1][0] if line_pairs else 1,
             "start": None,
             "end": round(total_dur, 2),
-            "text": f"～ 尾奏 · {title} 感謝聆聽 ～",
+            "text": markers.outro_text(title, lang),
             "type": "outro",
             "note": "片尾名牌卡",
             "locked": False
@@ -734,7 +741,8 @@ def apply_anchor_locks(
     w_segs: Optional[List[Dict[str, Any]]] = None,
     early_lead: float = -0.70,
     tail_ext: float = 2.50,
-    title: str = ""
+    title: str = "",
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     Seamless backward compatibility wrapper routing to align_timeline_with_anchors_and_whisper
@@ -760,7 +768,8 @@ def apply_anchor_locks(
             total_dur=total_dur,
             early_lead=early_lead,
             tail_ext=tail_ext,
-            title=title
+            title=title,
+            lang=lang
         )
 
     return enforce_anchor_invariants(new_timeline, existing_timeline, total_dur)
@@ -773,7 +782,8 @@ def _align_lyrics_with_whisper_dp_core(
     early_lead: float = -0.70,
     tail_ext: float = 2.50,
     title: str = "",
-    max_uploaded_scene: int = 12
+    max_uploaded_scene: int = 12,
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     Aligns N user lyric lines [(scene_id, lyric_text), ...] with Whisper segments using:
@@ -962,7 +972,7 @@ def _align_lyrics_with_whisper_dp_core(
             "scene": first_sc,
             "start": 0.00,
             "end": first_sub_st,
-            "text": f"～ 前奏 · {title} ～",
+            "text": markers.intro_text(title, lang),
             "type": "intro",
             "note": "開場榮譽名牌卡"
         })
@@ -1001,12 +1011,12 @@ def _align_lyrics_with_whisper_dp_core(
             "scene": last_sc,
             "start": round(outro_st, 2),
             "end": round(total_dur, 3),
-            "text": f"～ 尾奏 · {title} 感謝聆聽 ～",
+            "text": markers.outro_text(title, lang),
             "type": "outro",
             "note": "片尾榮譽名牌卡"
         })
 
-    return ensure_all_scenes_covered(new_tl, max_uploaded_scene, total_dur, title)
+    return ensure_all_scenes_covered(new_tl, max_uploaded_scene, total_dur, title, lang)
 
 
 def build_guaranteed_fallback_timeline(
@@ -1014,7 +1024,8 @@ def build_guaranteed_fallback_timeline(
     total_dur: float,
     early_lead: float = -0.70,
     title: str = "",
-    target_scene_count: int = 12
+    target_scene_count: int = 12,
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     100% infallible fallback timeline builder:
@@ -1028,7 +1039,7 @@ def build_guaranteed_fallback_timeline(
     existing_scs = {sc for sc, _ in pairs}
     for sid in range(1, n_sc + 1):
         if sid not in existing_scs:
-            pairs.append((sid, f"第 {sid:02d} 段歌詞（可直接點擊修改文字與微調時間）"))
+            pairs.append((sid, markers.placeholder_line(sid, lang)))
     pairs.sort(key=lambda x: x[0])
 
     intro_end = min(18.0, round(dur * 0.10, 2))
@@ -1041,7 +1052,7 @@ def build_guaranteed_fallback_timeline(
             "scene": pairs[0][0],
             "start": 0.00,
             "end": intro_end,
-            "text": f"～ 前奏 · {title or '精選金曲'} ～",
+            "text": markers.intro_text(title or markers.untitled(lang), lang),
             "type": "intro",
             "note": "開場榮譽名牌卡"
         }
@@ -1065,7 +1076,7 @@ def build_guaranteed_fallback_timeline(
         "scene": pairs[-1][0],
         "start": outro_start,
         "end": round(dur, 3),
-        "text": f"～ 尾奏 · {title or '精選金曲'} 感謝聆聽 ～",
+        "text": markers.outro_text(title or markers.untitled(lang), lang),
         "type": "outro",
         "note": "片尾榮譽名牌卡"
     })
@@ -1076,7 +1087,8 @@ def ensure_all_scenes_covered(
     tl: List[Dict[str, Any]],
     target_scene_count: int,
     total_dur: float,
-    title: str = ""
+    title: str = "",
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     Ensures every scene 1..target_scene_count has at least one 'lyric' segment in `tl`.
@@ -1084,7 +1096,7 @@ def ensure_all_scenes_covered(
     automatically splits/extends the tail so Scenes 9..12 also get contiguous timestamps for fine-tuning.
     """
     if not tl:
-        return build_guaranteed_fallback_timeline([], total_dur, -0.70, title, target_scene_count)
+        return build_guaranteed_fallback_timeline([], total_dur, -0.70, title, target_scene_count, lang)
 
     lyric_scs = {int(s.get("scene", 0)) for s in tl if s.get("type") == "lyric"}
     missing_scs = [sid for sid in range(1, int(target_scene_count or 12) + 1) if sid not in lyric_scs]
@@ -1122,7 +1134,7 @@ def ensure_all_scenes_covered(
             "scene": m_sc,
             "start": round(cur_t, 2),
             "end": max(round(cur_t + 0.5, 2), nxt_t),
-            "text": f"第 {m_sc:02d} 段分鏡字幕（可在此輸入歌詞或微調時間）",
+            "text": markers.placeholder_scene(m_sc, lang),
             "type": "lyric",
             "note": "自動補齊分鏡時間槽位"
         })
@@ -1138,7 +1150,8 @@ def ensure_all_scenes_covered(
 def split_whisper_segments_into_phrases(
     w_segs: List[Dict[str, Any]],
     target_scene_count: int = 12,
-    total_dur: float = 240.0
+    total_dur: float = 240.0,
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     Converts raw Whisper segments into `target_scene_count` (e.g. 12) line-level phrases
@@ -1239,7 +1252,7 @@ def split_whisper_segments_into_phrases(
                 new_bridges.append({
                     "start": b_st,
                     "end": max(b_st + 1.0, b_et),
-                    "text": f"（間奏／器樂旋律段落 {b_i + 1} · 可直接改為對應歌詞）",
+                    "text": markers.bridge_line(b_i + 1, lang),
                     "words": []
                 })
             items = items[:best_gap_idx + 1] + new_bridges + items[best_gap_idx + 1:]
@@ -1286,7 +1299,8 @@ def auto_generate_timeline_from_whisper_only(
     early_lead: float = -0.70,
     tail_ext: float = 2.50,
     title: str = "",
-    target_scene_count: int = 12
+    target_scene_count: int = 12,
+    lang: str = "zh"
 ) -> List[Dict[str, Any]]:
     """
     When the user has NOT pasted custom lyrics yet and triggers Whisper alignment,
@@ -1298,10 +1312,11 @@ def auto_generate_timeline_from_whisper_only(
         phrases = split_whisper_segments_into_phrases(
             w_segs,
             target_scene_count=target_scene_count,
-            total_dur=total_dur
+            total_dur=total_dur,
+            lang=lang
         )
         if not phrases:
-            return build_guaranteed_fallback_timeline([], total_dur, early_lead, title, target_scene_count)
+            return build_guaranteed_fallback_timeline([], total_dur, early_lead, title, target_scene_count, lang)
 
         new_tl: List[Dict[str, Any]] = []
         first_st = max(0.0, round(float(phrases[0]["start"]) + early_lead, 2))
@@ -1310,7 +1325,7 @@ def auto_generate_timeline_from_whisper_only(
                 "scene": 1,
                 "start": 0.00,
                 "end": first_st,
-                "text": f"～ 前奏 · {title or '精選金曲'} ～",
+                "text": markers.intro_text(title or markers.untitled(lang), lang),
                 "type": "intro",
                 "note": "開場榮譽名牌卡"
             })
@@ -1328,7 +1343,7 @@ def auto_generate_timeline_from_whisper_only(
                 "scene": sc_num,
                 "start": sub_st,
                 "end": sub_et,
-                "text": str(p.get("text") or f"第 {sc_num:02d} 段歌詞"),
+                "text": str(p.get("text") or markers.numbered_line(sc_num, lang)),
                 "type": "lyric",
                 "note": f"Whisper語音辨識自動配對 ({early_lead}s提早)"
             })
@@ -1341,13 +1356,13 @@ def auto_generate_timeline_from_whisper_only(
                 "scene": len(phrases),
                 "start": round(outro_st, 2),
                 "end": round(total_dur, 3),
-                "text": f"～ 尾奏 · {title or '精選金曲'} 感謝聆聽 ～",
+                "text": markers.outro_text(title or markers.untitled(lang), lang),
                 "type": "outro",
                 "note": "片尾榮譽名牌卡"
             })
 
-        return ensure_all_scenes_covered(new_tl, target_scene_count, total_dur, title)
+        return ensure_all_scenes_covered(new_tl, target_scene_count, total_dur, title, lang)
     except Exception:
-        return build_guaranteed_fallback_timeline([], total_dur, early_lead, title, target_scene_count)
+        return build_guaranteed_fallback_timeline([], total_dur, early_lead, title, target_scene_count, lang)
 
 

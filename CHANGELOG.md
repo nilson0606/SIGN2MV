@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+- MV workspace, English projects (made with the interface in English, `credit_lang` en): the cards and lines the
+  timeline gets by itself are in English: `～ Intro · <title> ～`, `～ Outro · <title> · Thank you for listening ～`,
+  `～ Interlude ～` (an interlude added on the timeline or from a photo's menu), the lines of the lyrics box
+  (`[Scene 01] ～ Intro ～`, `～ Outro ～`), `Untitled` for a song without a title, and the filler lines of an
+  unfinished timeline (`Line 03 (click to edit the text and timing)`). Chinese projects and projects made before
+  keep their words. Card lines are recognised in either language when the lyrics are pasted again (English only at
+  the start of the line, so a title such as "Intro Song" stays a title). The words are in `app/mvstudio/markers.py`.
+
 ## v1.1.1 (2026-12-13)
 
 ### Added / Changed

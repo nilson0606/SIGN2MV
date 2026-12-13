@@ -35,7 +35,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import motion
+from . import markers, motion
 from .align import TRAD_TO_SIMP, build_guaranteed_fallback_timeline
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -2233,7 +2233,7 @@ def _execute_mv_render_pipeline(proj: Dict[str, Any]) -> Dict[str, Any]:
         au_probe = probe_media_file(audio_file)
         tot_d = float(au_probe.get("duration", 240.0) or 240.0)
         sc_cnt = count_existing_scene_images(proj.get("illust_dir", "")) or scene_count_of(proj) or 12
-        timeline = build_guaranteed_fallback_timeline([], tot_d, -0.70, title, sc_cnt)
+        timeline = build_guaranteed_fallback_timeline([], tot_d, -0.70, title, sc_cnt, credit_lang(proj))
         proj["timeline"] = timeline
         save_project_dict(proj)
 
@@ -2754,7 +2754,7 @@ def is_kept_instrumental_line(seg: Dict[str, Any]) -> bool:
     """[Claude 2026-10-27] 歌詞裡寫的「～ 間奏 ～」行（當一般場景用）：重新對齊沿用舊歌詞時要保留，不能當成前奏尾奏丟掉"""
     txt = str(seg.get("text", ""))
     return (seg.get("type", "lyric") in ("lyric",) + INTERLUDE_TYPES and not seg.get("user")
-            and txt.startswith("～") and ("間奏" in txt or "间奏" in txt))
+            and txt.startswith("～") and markers.has_word(txt, "interlude"))
 
 
 def is_user_interlude(seg: Dict[str, Any]) -> bool:

@@ -38,7 +38,7 @@ from . import settings as settings_mod
 from . import stems as stems_mod
 from .context import Context
 from .library import LibraryError
-from .mvstudio import align, cardprompt, cards, cardstory, cardworld, core
+from .mvstudio import align, cardprompt, cards, cardstory, cardworld, core, markers
 from .mvstudio.align import (align_timeline_with_anchors_and_whisper, apply_anchor_locks, unsung_sections,
                              auto_generate_timeline_from_whisper_only, build_guaranteed_fallback_timeline,
                              enforce_anchor_invariants, WHISPER_PIPELINE)
@@ -668,6 +668,7 @@ def router(ctx: Context) -> APIRouter:
         audio_file_path = str(proj.get("audio_file", "")).strip()
         probe = probe_media_file(audio_file_path)
         total_dur = probe.get("duration", 240.0) if probe.get("exists") else 240.0
+        mv_lang = core.credit_lang(proj)   # the cards and filler lines the timeline gets are in the project's language
         raw_lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
         scene_tag_re = re.compile(r"^\[Scene\s*(\d+)\]\s*(.*)$", re.IGNORECASE)
 
@@ -692,10 +693,12 @@ def router(ctx: Context) -> APIRouter:
             new_tl = []
             first_st = parsed_lrc[0][0]
             if first_st > 3.0:
-                new_tl.append({"scene": 1, "start": 0.00, "end": first_st, "text": f"～ 前奏 · {proj.get('title', '')} ～",
+                new_tl.append({"scene": 1, "start": 0.00, "end": first_st, "text": markers.intro_text(proj.get('title', ''), mv_lang),
                                "type": "intro", "note": "開場名牌卡"})
             for i, (st, sc_num, txt) in enumerate(parsed_lrc):
-                tp = "interlude" if txt.startswith("～") and "間奏" in txt else ("outro" if txt.startswith("～") and "尾奏" in txt else ("intro" if i == 0 and txt.startswith("～") else "lyric"))
+                tp = ("interlude" if txt.startswith("～") and markers.has_word(txt, "interlude")
+                      else ("outro" if txt.startswith("～") and markers.has_word(txt, "outro")
+                            else ("intro" if i == 0 and txt.startswith("～") else "lyric")))
                 adj_st = max(0.0, round(st + early_lead, 2)) if (apply_lead_lrc and tp == "lyric") else st
                 if new_tl:
                     new_tl[-1]["end"] = adj_st
@@ -707,7 +710,7 @@ def router(ctx: Context) -> APIRouter:
                                "note": f"LRC 匯入 (已套用 {early_lead}s 提前進字)" if (apply_lead_lrc and tp == "lyric") else "LRC 時間碼匯入"})
             if new_tl[-1]["type"] != "outro" and new_tl[-1]["end"] < total_dur:
                 new_tl.append({"scene": min(MAX_SCENES, new_tl[-1]["scene"]), "start": new_tl[-1]["end"], "end": total_dur,
-                               "text": f"～ 尾奏 · {proj.get('title', '')} 感謝聆聽 ～", "type": "outro", "note": "片尾名牌卡"})
+                               "text": markers.outro_text(proj.get('title', ''), mv_lang), "type": "outro", "note": "片尾名牌卡"})
             existing_full = (body.get("project", {}).get("timeline") if isinstance(body.get("project"), dict) else None) or proj.get("timeline", [])
             user_ivs = [s for s in existing_full if is_user_interlude(s)]
             existing_tl = [s for s in existing_full if not is_user_interlude(s)]
@@ -733,8 +736,9 @@ def router(ctx: Context) -> APIRouter:
             if not rem_t or "請貼入歌詞或執行 Whisper" in rem_t:
                 continue
             pos += 1
-            if rem_t.startswith("～") and ("前奏" in rem_t or "尾奏" in rem_t or "感謝聆聽" in rem_t):
-                role_scene["intro" if "前奏" in rem_t else "outro"] = sc_t if sc_t > 0 else min(MAX_SCENES, pos)
+            if rem_t.startswith("～") and (markers.has_word(rem_t, "intro") or markers.has_word(rem_t, "outro")
+                                          or "感謝聆聽" in rem_t):
+                role_scene["intro" if markers.has_word(rem_t, "intro") else "outro"] = sc_t if sc_t > 0 else min(MAX_SCENES, pos)
                 continue
             filtered_pairs.append((sc_t, sanitize_no_ai(rem_t, rem_t)))
             line_pos.append(min(MAX_SCENES, pos))
@@ -751,7 +755,8 @@ def router(ctx: Context) -> APIRouter:
                 target_sc_max = max(existing_sc_count, len(line_pairs))
                 proj["scene_count"] = target_sc_max
                 proj["timeline"] = build_guaranteed_fallback_timeline(line_pairs=line_pairs, total_dur=total_dur, early_lead=early_lead,
-                                                                      title=proj.get("title", ""), target_scene_count=target_sc_max)
+                                                                      title=proj.get("title", ""), target_scene_count=target_sc_max,
+                                                                      lang=mv_lang)
                 proj["early_lead_applied"] = early_lead
                 saved = save_project_dict(proj)
                 return {"status": "ok", "mode_used": "replace_text_only_init", "count": len(proj["timeline"]),
@@ -779,6 +784,7 @@ def router(ctx: Context) -> APIRouter:
         align_kwargs: Dict[str, Any] = {}
 
         def _align(**kw):
+            kw.setdefault("lang", mv_lang)
             align_kwargs.clear()
             align_kwargs.update(kw)
             return align_timeline_with_anchors_and_whisper(**kw)
@@ -857,9 +863,11 @@ def router(ctx: Context) -> APIRouter:
                             warning_notes.append(f"💡 提醒：因左側字幕框尚未貼入自訂歌詞，系統已自動用 Whisper 聽音辨識出的詞句填滿右側 {target_sc_max} 張照片的時間與字幕！"
                                                  "若台語/國語同音字有誤差，您可直接在卡片上改字，或貼上正確歌詞後點「✏️ 僅替換歌詞文字（保留時間）」。")
                             new_tl = auto_generate_timeline_from_whisper_only(w_segs=w_segs, total_dur=total_dur, early_lead=early_lead,
-                                                                              tail_ext=tail_ext, title=proj.get("title", ""), target_scene_count=target_sc_max)
+                                                                              tail_ext=tail_ext, title=proj.get("title", ""), target_scene_count=target_sc_max,
+                                                                              lang=mv_lang)
                             if existing_tl:
-                                new_tl = apply_anchor_locks(new_tl, existing_tl, total_dur, w_segs, early_lead, tail_ext, proj.get("title", ""))
+                                new_tl = apply_anchor_locks(new_tl, existing_tl, total_dur, w_segs, early_lead, tail_ext, proj.get("title", ""),
+                                                            lang=mv_lang)
                         else:
                             local_update(True, "whisper", 85, f"⚡ [階段 3/3] 正在執行全局字詞流 DP 對齊 ({len(clean_lines)} 句歌詞 ↔ 右側分鏡)...",
                                          f"套用 {early_lead}s 提前進字與 +{tail_ext}s 尾韻延展（嚴格定錨約束）")
@@ -915,7 +923,7 @@ def router(ctx: Context) -> APIRouter:
             if has_existing_lyrics:
                 return _keep_timeline(f"對齊時發生錯誤：{unexpected_err}", 500)
             new_tl = build_guaranteed_fallback_timeline(line_pairs=line_pairs, total_dur=total_dur, early_lead=early_lead,
-                                                        title=proj.get("title", ""), target_scene_count=target_sc_max)
+                                                        title=proj.get("title", ""), target_scene_count=target_sc_max, lang=mv_lang)
             if existing_tl:
                 new_tl = apply_anchor_locks(new_tl, existing_tl, total_dur)
                 locked_cnt = sum(1 for s in new_tl if s.get("locked"))
@@ -1303,7 +1311,7 @@ def router(ctx: Context) -> APIRouter:
                 return jerr(409, f"這段時間跟已鎖定的 Scene {int(x.get('scene', 1)):02d}（{x['start']}~{x['end']}s）重疊；請先解鎖或換個時間")
         before = {id(x): (float(x["start"]), float(x["end"])) for x in tl}
         sc = next((int(x.get("scene", 1)) for x in tl if float(x["start"]) <= st < float(x["end"])), int(tl[-1].get("scene", 1)))
-        iv = {"scene": sc, "start": st, "end": et, "text": str(body.get("text") or "～ 間奏 ～"), "type": "interlude",
+        iv = {"scene": sc, "start": st, "end": et, "text": str(body.get("text") or markers.interlude_text(core.credit_lang(proj))), "type": "interlude",
               "note": "使用者新增的間奏", "locked": False, "user": True}
         if not splice_interlude(tl, iv, total_dur):
             return jerr(409, "這段時間放不下間奏（前後都是鎖定段）")
