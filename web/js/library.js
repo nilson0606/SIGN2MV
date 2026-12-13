@@ -4,7 +4,6 @@ import { t, errorText, onLanguageChange, setText, language } from './i18n.js';
 import { $, el, toast, confirmDialog, choiceDialog, fmtDate, fmtTime, fmtBytes } from './ui.js';
 import { bus, state, selectSong, songById, mediaUrl, reloadJobs } from './app-state.js';
 import { jobBox } from './jobview.js';
-import { diagStart, diagNote, diagStop } from './diag.js';   // TEMPORARY, see diag.js
 import { lyricVideoBody } from './lyric-video.js';
 
 let filter = '';
@@ -516,7 +515,6 @@ function shiftBox(song, video, player, audioUrl) {
     gain.gain.linearRampToValueAtTime(1, when + FADE);
     src.start(when, Math.max(0, at));
     voice = { src, gain };
-    diagNote(`sound in ${(when - ac.currentTime).toFixed(3)} from ${Math.max(0, at).toFixed(3)} (video ${video.currentTime.toFixed(3)})`);
   }
   // the video's own volume control unmutes it: take its level for the preview and keep the video silent
   function keepMuted() {
@@ -535,7 +533,6 @@ function shiftBox(song, video, player, audioUrl) {
     video.pause();
     // close the audio device; the decoded audio is kept only while this song is shown (for the next preview)
     if (ac) { const old = ac; ac = null; master = null; old.close().catch(() => {}); }
-    diagStop();
     refresh();
   }
   playBtn.addEventListener('click', async () => {
@@ -577,7 +574,6 @@ function shiftBox(song, video, player, audioUrl) {
     played = value();
     input.value = played.toFixed(2);
     for (const [ev, fn] of Object.entries(events)) video.addEventListener(ev, fn);
-    diagStart('preview', video);
     // another song was opened, or the video is no longer on screen (another page of the app, its section folded)
     const shown = () => (video.checkVisibility ? video.checkVisibility() : video.getClientRects().length > 0);
     watch = setInterval(() => { if (!video.isConnected || !shown()) stop(); }, 500);
@@ -603,26 +599,19 @@ function shiftBox(song, video, player, audioUrl) {
     }
     applyBtn.disabled = playBtn.disabled = input.disabled = true;
     status.textContent = t('lib.shift_working');
-    diagStart('apply', null);
-    const t0 = performance.now();
     try {
       await api.post(`/api/songs/${encodeURIComponent(song.song_id)}/audio-shift`, { target: v });
-      diagNote(`apply answered after ${Math.round(performance.now() - t0)} ms`, true);
       buffer = null;
       ok = true;
       if (applied) applied();
       toast(t('lib.shift_done', fmt(v)));
     } catch (e) {
-      diagNote(`apply failed after ${Math.round(performance.now() - t0)} ms: ${e.code || e.message}`, true);
       toast(errorText(e), true);
       // nothing changed: give the players their files back and show why (the page is not drawn again)
       for (const [m, src] of srcs) if (src) m.setAttribute('src', src);
       loadState(true);
     }
     await loadSongs();
-    diagNote(`page redrawn after ${Math.round(performance.now() - t0)} ms`, true);
-    diagStart('after-apply', document.querySelector('.lib-fold video'));
-    setTimeout(diagStop, 20000);
     return ok;
   }
   applyBtn.addEventListener('click', () => apply(value()));

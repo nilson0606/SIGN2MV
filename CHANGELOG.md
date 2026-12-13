@@ -12,6 +12,11 @@
   dictionaries in `app/opencc/`); characters already Traditional stay, songs with kana are left as heard.
   `POST /api/songs/{id}/quickmv/lyrics/heard`, `tests/test_lyric_dictation.py`.
 
+### Removed
+- The temporary stall report from the library page (`web/js/diag.js`, `POST /api/diag`, the `diag:` lines in
+  `server.log`), added 11-12 to find a freeze of the SIGN2MV window during the audio-shift preview. The freeze has
+  not come back. Closing the preview's audio device when it stops (the fix found then) stays.
+
 ## v1.1.0 (2026-12-11)
 
 ### Added / Changed
